@@ -66,3 +66,8 @@ function attachPackFill(box, tbody, onChange) {
   $('[data-pf-go]', box).addEventListener('click', run);
   $('[data-pf-ton]', box).addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); run(); } });
 }
+
+// (sql/059) التركيبة لكل 1 طن أو لكل 100 كيلو (لكل منتج): المتخزن دايمًا كجم لكل طن — ده العرض والكتابة بس
+const fBasis = p => Number(p && p.formula_basis) === 100 ? 100 : 1000;
+const basisLabel = b => b === 100 ? 'كجم لكل 100 كيلو' : 'كجم لكل طن';
+function qtyInBasis(qpt, b) { const q = parseScaled(String(qpt), 3); if (q == null) return ''; return b === 100 ? scaledToString(q, 4) : scaledToString(q, 3); }
