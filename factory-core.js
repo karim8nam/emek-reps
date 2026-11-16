@@ -15,7 +15,6 @@ const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : ([1e7] + -1e3 + -4
 const toEmail = v => { const s = String(v || '').trim(); return s.includes('@') ? s : s.toLowerCase() + '@' + C.USERNAME_DOMAIN; };
 const isNetwork = e => /Failed to fetch|NetworkError|Load failed|network|fetch failed|ERR_|timed? ?out/i.test(String((e && (e.message || e)) || ''));
 const kgText = kg => { const v = Number(kg); return qtyText(v) + ' كجم' + (v >= 100 ? ` (${qtyText(v / 1000)} طن)` : ''); };
-const pct = qpt => qtyText(Number(qpt) / 10) + '%';
 const gramsOf = v => parseScaled(String(v), 3) ?? 0n;
 const cairoDay = (offset = 0) => new Date(Date.now() + offset * 864e5).toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' });
 const debounce = (fn, ms = 250) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };

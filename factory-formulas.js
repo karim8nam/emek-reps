@@ -36,7 +36,7 @@ function formulaSheetHtml(p) {
   return `<div class="sheet"><div class="sheet-head"><div><div class="sheet-title">تركيبة</div><div class="sheet-sub">${esc(p.name)}</div></div>
       <div class="sheet-no"><small>إصدار التركيبة</small><b>${esc(p.formula_version)}</b></div></div>
     <table class="sheet-table"><thead><tr><th>#</th><th>الخامة</th><th class="num">${basisLabel(B)}</th><th class="num">النسبة</th><th class="sheet-notes">ملاحظات</th></tr></thead><tbody>
-      ${p.lines.map(l => `<tr><td>${l.line_no}</td><td>${esc(l.material)}</td><td class="num"><b>${esc(qtyText(qtyInBasis(l.qty_per_ton, B)))}</b></td><td class="num">${esc(pct(l.qty_per_ton))}</td><td class="sheet-notes">${esc(l.note || '')}</td></tr>`).join('')}
+      ${p.lines.map(l => `<tr><td>${l.line_no}</td><td>${esc(l.material)}</td><td class="num"><b>${esc(qtyInBasisText(l.qty_per_ton, B))}</b></td><td class="num">${esc(pct(l.qty_per_ton))}</td><td class="sheet-notes">${esc(l.note || '')}</td></tr>`).join('')}
     </tbody><tfoot><tr><td></td><td>المجموع</td><td class="num">${B === 100 ? '100' : '1,000'}</td><td class="num">100%</td><td></td></tr></tfoot></table>
     <div class="sheet-foot">آخر تعديل ${esc(p.updated_by || '')} — ${esc(fmtDateTime(p.updated_at))} — اتطبعت ${esc(fmtDateTime(new Date().toISOString()))}</div></div>`;
 }
@@ -46,7 +46,7 @@ function formulaView(p) {
   const m = openModal({
     title: p.name, small: `التركيبة — إصدار ${p.formula_version}`, wide: true,
     body: `<div class="table-wrap"><table><thead><tr><th>#</th><th>الخامة</th><th class="num">${basisLabel(B)}</th><th class="num">النسبة</th><th>ملاحظات</th></tr></thead><tbody>
-      ${p.lines.map(l => `<tr><td>${l.line_no}</td><td>${esc(l.material)}</td><td class="num">${esc(qtyText(qtyInBasis(l.qty_per_ton, B)))}</td><td class="num">${esc(pct(l.qty_per_ton))}</td><td>${esc(l.note || '')}</td></tr>`).join('')}
+      ${p.lines.map(l => `<tr><td>${l.line_no}</td><td>${esc(l.material)}</td><td class="num">${esc(qtyInBasisText(l.qty_per_ton, B))}</td><td class="num">${esc(pct(l.qty_per_ton))}</td><td>${esc(l.note || '')}</td></tr>`).join('')}
       </tbody><tfoot><tr><td></td><td>المجموع</td><td class="num">${B === 100 ? '100' : '1,000'}</td><td class="num">100%</td><td></td></tr></tfoot></table></div>
       <div class="muted" style="font-size:12px;margin-top:8px">آخر تعديل: ${esc(p.updated_by || '')} — ${esc(fmtDateTime(p.updated_at))}</div>
       <div class="modal-actions"><button type="button" class="secondary" data-act="print">🖨️ طباعة</button><button type="button" class="primary" data-act="edit">تعديل التركيبة</button>
@@ -81,7 +81,7 @@ function productForm(p) {
   const addLine = (v = {}) => {
     const tr = document.createElement('tr');
     tr.innerHTML = `<td class="muted" data-no></td><td><input data-f="material" list="pfMaterials" maxlength="80" value="${esc(v.material || '')}"></td>
-      <td><input data-f="qty_per_ton" inputmode="decimal" dir="ltr" value="${esc(v.qty_per_ton != null ? qtyText(qtyInBasis(v.qty_per_ton, B)).replace(/,/g, '') : '')}"></td>
+      <td><input data-f="qty_per_ton" inputmode="decimal" dir="ltr" value="${esc(v.qty_per_ton != null ? qtyInBasis(v.qty_per_ton, B) : '')}"></td>
       <td class="num" data-pct>—</td><td><input data-f="note" maxlength="200" value="${esc(v.note || '')}"></td>
       <td><button type="button" class="danger small" data-del title="شيل الخامة">×</button></td>`;
     tbody.appendChild(tr); recalc();
@@ -92,14 +92,14 @@ function productForm(p) {
     let total = 0n, bad = false;
     $$('tr', tbody).forEach((tr, i) => {
       $('[data-no]', tr).textContent = i + 1;
-      const q = parseScaled($('[data-f=qty_per_ton]', tr).value, B === 100 ? 4 : 3);
-      $('[data-pct]', tr).textContent = q == null ? '—' : qtyText(Number(scaledToString(q, 3)) / 10) + '%';
+      const { q, msg } = formulaQtyRead($('[data-f=qty_per_ton]', tr).value, B);
+      const cell = $('[data-pct]', tr); cell.textContent = q == null ? msg : pctQ(q); cell.classList.toggle('pct-bad', q == null && msg !== '—');
       if (q == null) bad = true; else total += q;
     });
     const diff = 1000000n - total, box = $('#pfSumBox', b);
     const sc = B === 100 ? 4 : 3, unit = B === 100 ? '100 كيلو' : 'طن';
-    $('#pfSum', b).textContent = qtyText(Number(scaledToString(total, sc))) + ' كجم';
-    $('#pfSumNote', b).textContent = diff === 0n && !bad ? `✅ المجموع ${unit} بالظبط` : diff > 0n ? `المجموع — ناقص ${qtyText(Number(scaledToString(diff, sc)))} كجم عشان يكمل ${unit}` : diff < 0n ? `المجموع — زيادة ${qtyText(Number(scaledToString(-diff, sc)))} كجم عن ال${unit}` : 'المجموع';
+    $('#pfSum', b).textContent = exactNum(total, sc) + ' كجم';
+    $('#pfSumNote', b).textContent = diff === 0n && !bad ? `✅ المجموع ${unit} بالظبط` : diff > 0n ? `المجموع — ناقص ${exactNum(diff, sc)} كجم عشان يكمل ${unit}` : diff < 0n ? `المجموع — زيادة ${exactNum(-diff, sc)} كجم عن ال${unit}` : 'المجموع';
     box.classList.toggle('sum-ok', diff === 0n && !bad); box.classList.toggle('sum-bad', diff !== 0n);
     return { total, bad };
   };
@@ -115,23 +115,23 @@ function productForm(p) {
   $('#pfBasis', b).value = String(B); $('#pfQtyHead', b).textContent = basisLabel(B);
   $('#pfBasis', b).addEventListener('change', e => {
     const nb = Number(e.target.value) === 100 ? 100 : 1000; if (nb === B) return;
-    $$('tr', tbody).forEach(tr => { const i = $('[data-f=qty_per_ton]', tr), q = parseScaled(normDigits(i.value), B === 100 ? 4 : 3); if (q != null) i.value = scaledToString(q, nb === 100 ? 4 : 3).replace(/\.?0+$/, ''); });
+    $$('tr', tbody).forEach(tr => { const i = $('[data-f=qty_per_ton]', tr), q = fQty(i.value, B === 100 ? 4 : 3); if (q != null) i.value = exactNum(q, nb === 100 ? 4 : 3, false); });
     B = nb; $('#pfQtyHead', b).textContent = basisLabel(B); recalc();
   });
 
   $('#pfOk', b).addEventListener('click', async e => {
     const btn = e.currentTarget, err = $('#pfErr', b); err.classList.add('hidden');
     const name = $('#pfName', b).value.trim();
-    const sc = B === 100 ? 4 : 3, toTon = v => { const q = parseScaled(normDigits(v), sc); return q == null ? normDigits(v) : scaledToString(q, 3); };
+    const sc = B === 100 ? 4 : 3, toTon = v => { const q = fQty(v, sc); return q == null ? normDigits(v) : scaledToString(q, 3); };
     const rows = $$('tr', tbody).map(tr => ({ material: $('[data-f=material]', tr).value.trim(), qty_per_ton: toTon($('[data-f=qty_per_ton]', tr).value), raw: normDigits($('[data-f=qty_per_ton]', tr).value), note: $('[data-f=note]', tr).value.trim() }))
       .filter(r => r.material || r.qty_per_ton || r.note);
     const names = rows.map(r => r.material.replace(/\s+/g, ' ').toLowerCase());
     const { total } = recalc();
-    const badQty = rows.find(r => parseScaled(r.raw, sc) == null || parseScaled(r.raw, sc) <= 0n);
+    const badQty = rows.find(r => fQty(r.raw, sc) == null || fQty(r.raw, sc) <= 0n);
     const problem = name.length < 2 ? 'اكتب اسم المنتج'
       : !rows.length ? 'اكتب خامات التركيبة'
       : rows.findIndex(r => !r.material) >= 0 ? `السطر رقم ${rows.findIndex(r => !r.material) + 1} من غير اسم خامة`
-      : badQty ? `كمية «${badQty.material}» مش مظبوطة (رقم أكبر من صفر، لحد ${sc} أرقام بعد العلامة)`
+      : badQty ? `كمية «${badQty.material}» مش مظبوطة (رقم أكبر من صفر، لحد ${sc} أرقام بعد العلامة${B === 1000 ? ' — لو أقل اختار «لكل 100 كيلو»' : ''})`
       : names.some((n, i) => names.indexOf(n) !== i) ? `الخامة «${rows[names.findIndex((n, i) => names.indexOf(n) !== i)].material}» مكتوبة مرتين`
       : total !== 1000000n ? (B === 100 ? 'مجموع التركيبة لازم يبقى 100 كجم بالظبط' : 'مجموع التركيبة لازم يبقى 1000 كجم (طن) بالظبط') : null;
     if (problem) return showError(err, problem);

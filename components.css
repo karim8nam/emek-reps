@@ -162,6 +162,7 @@ body.locked #appShell,body.locked #modalRoot,body.locked #notifPanel,body.locked
 .lines-edit .col-x{width:44px}
 .lines-edit .col-mat{width:30%}
 .lines-edit .col-pct{width:80px}
+.lines-edit td.pct-bad{color:var(--danger);font-size:11px;line-height:1.3}
 .lines-edit .col-cont{width:36%;min-width:200px}
 
 /* ---------- 🎨 المظهر والاختصارات (07-look.js، 06-keys.js) */

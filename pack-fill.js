@@ -70,4 +70,29 @@ function attachPackFill(box, tbody, onChange) {
 // (sql/059) التركيبة لكل 1 طن أو لكل 100 كيلو (لكل منتج): المتخزن دايمًا كجم لكل طن — ده العرض والكتابة بس
 const fBasis = p => Number(p && p.formula_basis) === 100 ? 100 : 1000;
 const basisLabel = b => b === 100 ? 'كجم لكل 100 كيلو' : 'كجم لكل طن';
-function qtyInBasis(qpt, b) { const q = parseScaled(String(qpt), 3); if (q == null) return ''; return b === 100 ? scaledToString(q, 4) : scaledToString(q, 3); }
+// (0.48.1) أرقام التركيبة بالظبط من غير تقريب — qtyText بيقرّب لـ3 أرقام، فـ0.0005 (لكل 100 كيلو) كانت بتظهر 0.001 وتتحفظ كده لو اتعدّلت التركيبة،
+// والنسب الصغيرة كانت بتظهر 0%. v: BigInt مضروب في 10^scale، group: فواصل الآلاف (للعرض بس، مش جوه الخانة)
+function exactNum(v, scale, group = true) {
+  const neg = v < 0n; let s = scaledToString(neg ? -v : v, scale);
+  if (s.includes('.')) s = s.replace(/\.?0+$/, '');
+  if (group) s = s.replace(/^\d+/, i => i.replace(/\B(?=(\d{3})+(?!\d))/g, ','));
+  return (neg ? '-' : '') + s;
+}
+// خانة الكمية: بتقبل «.5» و«5.» كمان (مش بس 0.5)
+function fQty(s, scale) { let t = normDigits(s); if (/^\.\d/.test(t)) t = '0' + t; if (/^\d+\.$/.test(t)) t = t.slice(0, -1); return parseScaled(t, scale); }
+// qpt: كجم لكل طن (المتخزن) ← الرقم في الأساس المختار، بالظبط. qtyInBasis للخانة، qtyInBasisText للعرض
+function qtyInBasis(qpt, b) { const q = parseScaled(String(qpt), 3); return q == null ? '' : exactNum(q, b === 100 ? 4 : 3, false); }
+function qtyInBasisText(qpt, b) { const q = parseScaled(String(qpt), 3); return q == null ? '' : exactNum(q, b === 100 ? 4 : 3); }
+// النسبة %: كجم لكل طن ÷ 10 — جرام في الطن = 0.0001%
+const pctQ = q => exactNum(q, 4) + '%';
+const pct = qpt => { const q = parseScaled(String(qpt), 3); return q == null ? qtyText(Number(qpt) / 10) + '%' : pctQ(q); };
+// سطر التركيبة في الفورم: الكمية ← {q (BigInt بأساس الطن×1000 = جرام في الطن), msg لو مش مقرية}
+function formulaQtyRead(raw, b) {
+  const sc = b === 100 ? 4 : 3, t = normDigits(raw);
+  if (!t) return { q: null, msg: '—' };
+  const q = fQty(t, sc);
+  if (q != null) return { q };
+  return /^\d*\.?\d*$/.test(t) && (t.split('.')[1] || '').length > sc
+    ? { q: null, msg: b === 100 ? 'لحد 4 أرقام بعد العلامة' : 'لحد 3 أرقام — أقل؟ اختار «100 كيلو»' }
+    : { q: null, msg: 'رقم غلط' };
+}
