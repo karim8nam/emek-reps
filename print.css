@@ -1,4 +1,4 @@
-/* دفتر الشركات — الورق المطبوع: بيان التصنيع والكشوف (.sheet)، وعرض السعر والفاتورة وإذن الخروج على خلفية الشركة (.doc-sheet).
+/* دفتر الشركات — الورق المطبوع: بيان التصنيع والكشوف (.sheet)، وعرض السعر والفاتورة وإذن تسليم البضاعة على خلفية الشركة (.doc-sheet).
    نفس الورقة على الشاشة وفي الطباعة — ألوانها ثابتة عشان الطباعة. */
 
 /* ---------- بيان التصنيع والكشوف */
@@ -49,7 +49,7 @@ body .doc-sheet tbody>tr:nth-child(n)>td{background:transparent;box-shadow:none}
 .sheet .payroll-table td b{font-size:12.5px}
 .sheet .sheet-sign-col{width:70px}
 
-/* ---------- عرض السعر / الفاتورة / إذن الخروج على خلفية الشركة (A4)
+/* ---------- عرض السعر / الفاتورة / إذن تسليم البضاعة على خلفية الشركة (A4)
    المسافات (من فوق ومن تحت ومن الجنب) جاية من «الإعدادات ← خلفيات الطباعة» كمتغيرات على الورقة نفسها */
 .doc-sheet{--top:26mm;--bottom:40mm;--side:13mm;position:relative;background:#fff;color:#111;width:100%;max-width:794px;min-height:1123px;margin:auto;font-size:14px;line-height:1.6;overflow:hidden}
 .doc-letterhead{position:absolute;inset:0;width:100%;height:100%;object-fit:fill;pointer-events:none;user-select:none}
