@@ -484,7 +484,7 @@
     const list = s.samples || [], out = outbox().filter(x => x.kind === 'sample'), known = new Set(list.map(x => x.uid));
     const inbox = (data.inbox || []).filter(i => i.kind === 'sample' && !known.has(i.uid) && !out.some(x => x.uid === i.uid));
     const who = p => p.customer_id ? (customerById(p.customer_id) || {}).name : p.prospect_name;
-    const ls = p => (p.lines || []).map(l => ({ item: productName(l.product_id), code: l.code, qty: l.qty }));
+    const ls = p => (p.lines || []).map(l => ({ item: productName(l.product_id), code: l.code, qty: l.qty, pebble: l.pebble }));
     // (اعتماد لسه على الموبايل أو في الصندوق: «⏳ الاعتماد لسه متبعتش» جنب العينة)
     const apOut = outbox().filter(o => o.kind === 'sample_approve' && o.state !== 'failed').concat((data.inbox || []).filter(i => i.kind === 'sample_approve' && !i.error));
     const pendingAp = id => new Set(apOut.filter(o => Number(o.payload.sample_id) === Number(id)).flatMap(o => (o.payload.lines || []).map(l => Number(l.line_no))));
@@ -500,7 +500,7 @@
     const ks = x.id ? complaintCards().filter(k => Number(k.sample_id) === Number(x.id)) : [];
     return `<div class="item"><div class="item-head"><b>🧪 ${esc(x.customer || '—')}${x.prospect ? ' <span class="chip gray">بيجرّب</span>' : ''}</b><span class="chip ${x.stage[1]}">${esc(x.stage[0])}</span></div>
     <div class="item-sub">${esc(fmtDateTime(x.at))}</div>
-    <ul class="lines">${(x.lines || []).map(l => `<li>${esc(l.item)}${l.code ? ' — ' + esc(l.code) : ''}${l.qty ? ' — ' + esc(l.qty) : ''}${l.approved_at ? ' <span class="chip good">✅ اعتمدها</span>' : x.pending && x.pending.has(Number(l.line_no)) ? ' <span class="chip gray">⏳ الاعتماد لسه متبعتش</span>' : ''}${l.order_id ? ' <span class="chip">📦 اتعمل بيها طلب</span>' : ''}</li>`).join('')}</ul>
+    <ul class="lines">${(x.lines || []).map(l => `<li>${esc(l.item)}${l.code ? ' — ' + esc(l.code) : ''}${l.pebble ? ' — حصوة ' + esc(l.pebble) : ''}${l.qty ? ' — ' + esc(l.qty) : ''}${l.approved_at ? ' <span class="chip good">✅ اعتمدها</span>' : x.pending && x.pending.has(Number(l.line_no)) ? ' <span class="chip gray">⏳ الاعتماد لسه متبعتش</span>' : ''}${l.order_id ? ' <span class="chip">📦 اتعمل بيها طلب</span>' : ''}</li>`).join('')}</ul>
     ${x.note ? `<div class="item-sub">${esc(x.note)}</div>` : ''}
     ${ks.map(k => `<div class="item-sub">⚠️ ${esc(COMPLAINT_KIND[k.kind] || '')}: <span class="chip ${k.stage[1]}">${esc(k.stage[0])}</span></div>`).join('')}
     ${sampleCanAct(x) ? `<div class="actions"><button type="button" class="good" data-sapprove="${x.id}">✅ العميل اعتمدها</button><button type="button" class="secondary" data-sproblem="${x.id}">⚠️ مشكلة في العينة</button></div>` : ''}
@@ -513,7 +513,7 @@
     const x = sampleById(id);
     if (!x) return toast('طلب العينات ده مش موجود — حدّث الصفحة', 'bad');
     const sh = openSheet('✅ العميل اعتمد العينة', `<div class="note">${esc(x.customer)}${x.prospect ? ' (بيجرّب)' : ''} — علّم على العينات اللي العميل اعتمدها (واحدة أو أكتر). تقدر تعمل بيهم طلبية على طول، أو تسجّل الاعتماد بس.</div>
-      <div class="list">${x.lines.map(l => `<div class="item"><label class="check-line"><input type="checkbox" data-al="${l.line_no}"${x.lines.length === 1 ? ' checked' : ''}> ${esc(l.item)}${l.code ? ' — ' + esc(l.code) : ''}${l.qty ? ' — ' + esc(l.qty) : ''}</label>
+      <div class="list">${x.lines.map(l => `<div class="item"><label class="check-line"><input type="checkbox" data-al="${l.line_no}"${x.lines.length === 1 ? ' checked' : ''}> ${esc(l.item)}${l.code ? ' — ' + esc(l.code) : ''}${l.pebble ? ' — حصوة ' + esc(l.pebble) : ''}${l.qty ? ' — ' + esc(l.qty) : ''}</label>
         ${l.approved_at ? '<div class="item-sub">✅ اتسجل إنه اعتمدها قبل كده</div>' : ''}</div>`).join('')}</div>
       <div class="error hidden" id="apErr"></div>
       <button type="button" class="primary big" id="apOrder">📦 اعمل بيهم طلبية</button>
@@ -541,8 +541,9 @@
   // طلبية من العينات اللي اعتمدها: صفحة «طلب جديد» متجهزة (العميل والأصناف والكود) — يكتب الكميات بس
   function orderFromSample(x, lineNos) {
     const mine = x.customer_id && customerById(x.customer_id);
-    orderDraft = { customer: x.customer_id ? (mine ? String(x.customer_id) : '') : 'new', newName: x.customer_id ? '' : x.customer, newPhone: x.customer_id ? '' : (x.phone || ''), note: '',
-      sample_id: x.id, lines: x.lines.filter(l => lineNos.includes(Number(l.line_no))).map(l => ({ product_id: String(l.product_id), unit: 'ton', code: l.code || '', sline: l.line_no })) };
+    orderDraft = { customer: x.customer_id ? (mine ? String(x.customer_id) : '') : 'new', newName: x.customer_id ? '' : x.customer, newPhone: x.customer_id ? '' : (x.phone || ''),
+      newAddress: x.customer_id ? '' : (x.address || ''), note: '',                                             // (sql/064) والعنوان والحصوة من العينة
+      sample_id: x.id, lines: x.lines.filter(l => lineNos.includes(Number(l.line_no))).map(l => ({ product_id: String(l.product_id), unit: 'ton', code: l.code || '', pebble: l.pebble || '', sline: l.line_no })) };
     tab = 'order'; render(); window.scrollTo(0, 0);
   }
 
@@ -602,7 +603,11 @@
     const s = st();
     const sh = openSheet('🧪 طلب عينة', `<label>العميل<select id="sfCustomer"><option value="">— اختار —</option>${s.customers.map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}
         <option value="new">عميل لسه بيجرّب (مش متسجل)</option></select></label>
-      <div id="sfNew" class="hidden"><div class="row"><label>اسمه<input id="sfName" maxlength="120" list="sfProspects"></label><label>تليفونه<input id="sfPhone" dir="ltr" inputmode="tel" maxlength="15"></label></div></div>
+      <div id="sfNew" class="hidden"><div class="row"><label>اسمه<input id="sfName" maxlength="120" list="sfProspects"></label><label>رقم الموبايل<input id="sfPhone" dir="ltr" inputmode="tel" maxlength="15" placeholder="01xxxxxxxxx"></label></div>
+        <label>العنوان<input id="sfAddress" maxlength="300" placeholder="المحافظة / المنطقة / الشارع"></label></div>
+      <div id="sfFix" class="hidden"><div class="note warn" id="sfFixNote"></div>
+        <div class="row"><label id="sfFixPhoneW">رقم موبايل العميل<input id="sfFixPhone" dir="ltr" inputmode="tel" maxlength="15" placeholder="01xxxxxxxxx"></label></div>
+        <label id="sfFixAddressW">عنوان العميل<input id="sfFixAddress" maxlength="300" placeholder="المحافظة / المنطقة / الشارع"></label></div>
       <datalist id="sfProspects">${(s.prospects || []).map(p => `<option value="${esc(p.name)}"></option>`).join('')}</datalist>
       <div id="sfLines"></div>
       <button type="button" class="secondary big" id="sfAdd">+ عينة تانية</button>
@@ -615,7 +620,8 @@
       const d = document.createElement('div'); d.className = 'oline';
       d.innerHTML = `<div class="oline-head"><span data-n></span><button type="button" class="x" data-del aria-label="شيل العينة">×</button></div>
         <label>الصنف<select data-f="product">${prodOpts}</select></label>
-        <div class="row"><label>الكود / اللون<input data-f="code" maxlength="60"></label><label>الكمية<input data-f="qty" maxlength="40" placeholder="علبة 1 كيلو"></label></div>`;
+        <div class="row"><label>الكود / اللون<input data-f="code" maxlength="60"></label><label>الكمية<input data-f="qty" maxlength="40" placeholder="علبة 1 كيلو"></label></div>
+        <div class="row"><label class="narrow w-pebble">الحصوة<select data-f="pebble">${pebbleOpts('')}</select></label></div>`;   // (sql/064) زي الطلبية
       box.appendChild(d);
       $$('.oline', box).forEach((x, i) => { $('[data-n]', x).textContent = 'العينة ' + (i + 1); });
     };
@@ -623,10 +629,21 @@
     box.onclick = e => { if (e.target.closest('[data-del]') && $$('.oline', box).length > 1) { e.target.closest('.oline').remove(); $$('.oline', box).forEach((x, i) => { $('[data-n]', x).textContent = 'العينة ' + (i + 1); }); } };
     $('#sfAdd', b).onclick = () => { if ($$('.oline', box).length >= 30) return toast('الحد 30 عينة', 'bad'); addLine(); };
     const sel = $('#sfCustomer', b);
-    sel.onchange = () => $('#sfNew', b).classList.toggle('hidden', sel.value !== 'new');
-    $('#sfName', b).oninput = () => { const p = (s.prospects || []).find(x => x.name === $('#sfName', b).value.trim()); if (p && p.phone && !$('#sfPhone', b).value) $('#sfPhone', b).value = p.phone; };
+    // (sql/064) العميل لازم يبقى معاه موبايل وعنوان: اللي بيجرّب بيتكتب كله، والمتسجل الناقص بيتكتب هنا ويتسجل له (زي الطلبية)
+    const custGap = () => { const c = sel.value && sel.value !== 'new' ? customerById(sel.value) : null;
+      return c ? { c, phone: !String(c.phone || '').replace(/[^0-9]/g, ''), address: !String(c.address || '').trim() } : null; };
+    sel.onchange = () => {
+      $('#sfNew', b).classList.toggle('hidden', sel.value !== 'new');
+      const g = custGap(), need = !!g && (g.phone || g.address);
+      $('#sfFix', b).classList.toggle('hidden', !need);
+      if (!need) return;
+      $('#sfFixNote', b).textContent = `«${g.c.name}» ${g.phone && g.address ? 'ملوش رقم موبايل ولا عنوان' : g.phone ? 'ملوش رقم موبايل' : 'ملوش عنوان'} في المصنع — اكتبه هنا وهيتسجل للعميل مع طلب العينة.`;
+      $('#sfFixPhoneW', b).classList.toggle('hidden', !g.phone); $('#sfFixAddressW', b).classList.toggle('hidden', !g.address);
+    };
+    $('#sfName', b).oninput = () => { const p = (s.prospects || []).find(x => x.name === $('#sfName', b).value.trim()); if (!p) return;
+      if (p.phone && !$('#sfPhone', b).value) $('#sfPhone', b).value = p.phone; if (p.address && !$('#sfAddress', b).value) $('#sfAddress', b).value = p.address; };
     if (pre.customer_id) sel.value = String(pre.customer_id);
-    if (pre.prospect) { sel.value = 'new'; $('#sfName', b).value = pre.prospect.name || ''; $('#sfPhone', b).value = pre.prospect.phone || ''; }
+    if (pre.prospect) { sel.value = 'new'; $('#sfName', b).value = pre.prospect.name || ''; $('#sfPhone', b).value = pre.prospect.phone || ''; $('#sfAddress', b).value = pre.prospect.address || ''; }
     sel.onchange();
     $('#sfSend', b).onclick = async e => {
       const btn = e.currentTarget, err = $('#sfErr', b); err.classList.add('hidden');
@@ -634,23 +651,43 @@
       let who;
       if (!sel.value) return showErr(err, 'اختار العميل');
       if (sel.value === 'new') {
-        const nm = $('#sfName', b).value.trim().replace(/\s+/g, ' '), ph = normDigits($('#sfPhone', b).value).replace(/[^0-9+]/g, '');
+        // (sql/064) الاسم ورقم الموبايل والعنوان إجباري
+        const nm = $('#sfName', b).value.trim().replace(/\s+/g, ' '), ph = normDigits($('#sfPhone', b).value).replace(/[^0-9]/g, ''), ad = $('#sfAddress', b).value.trim().replace(/\s+/g, ' ');
         if (nm.length < 2) return showErr(err, 'اكتب اسم العميل');
-        if (ph && (ph.length < 7 || ph.length > 15)) return showErr(err, 'رقم التليفون مش مظبوط');
-        payload.prospect_name = nm; if (ph) payload.prospect_phone = ph; who = nm + ' (بيجرّب)';
-      } else { payload.customer_id = Number(sel.value); who = (customerById(sel.value) || {}).name; }
+        if (!ph) return showErr(err, 'اكتب رقم موبايل العميل');
+        if (ph.length < 10 || ph.length > 15) return showErr(err, 'رقم موبايل العميل مش مظبوط (من 10 لـ15 رقم)');
+        if (ad.length < 3) return showErr(err, 'اكتب عنوان العميل');
+        payload.prospect_name = nm; payload.prospect_phone = ph; payload.prospect_address = ad; who = nm + ' (بيجرّب)';
+      } else {
+        payload.customer_id = Number(sel.value); who = (customerById(sel.value) || {}).name;
+        const g = custGap();
+        if (g && g.phone) {
+          const ph = normDigits($('#sfFixPhone', b).value).replace(/[^0-9]/g, '');
+          if (!ph) return showErr(err, `اكتب رقم موبايل «${who}»`);
+          if (ph.length < 10 || ph.length > 15) return showErr(err, 'رقم موبايل العميل مش مظبوط (من 10 لـ15 رقم)');
+          payload.customer_phone = ph;
+        }
+        if (g && g.address) {
+          const ad = $('#sfFixAddress', b).value.trim().replace(/\s+/g, ' ');
+          if (ad.length < 3) return showErr(err, `اكتب عنوان «${who}»`);
+          payload.customer_address = ad;
+        }
+      }
       for (const [i, d] of $$('.oline', box).entries()) {
         const pid = $('[data-f=product]', d).value;
         if (!pid) return showErr(err, `العينة ${i + 1}: اختار الصنف`);
-        const code = $('[data-f=code]', d).value.trim(), q = $('[data-f=qty]', d).value.trim();
-        payload.lines.push({ product_id: Number(pid), ...(code ? { code } : {}), ...(q ? { qty: q } : {}) });
+        const code = $('[data-f=code]', d).value.trim(), q = $('[data-f=qty]', d).value.trim(), pebble = $('[data-f=pebble]', d).value;
+        payload.lines.push({ product_id: Number(pid), ...(code ? { code } : {}), ...(q ? { qty: q } : {}), ...(pebble ? { pebble } : {}) });
       }
       const note = $('#sfNote', b).value.trim(); if (note) payload.note = note;
-      if (!await confirmSheet('ابعت طلب العينة؟', `<div class="item"><b>${esc(who)}</b><ul class="lines">${payload.lines.map(l => `<li>${esc(productName(l.product_id))}${l.code ? ' — ' + esc(l.code) : ''}${l.qty ? ' — ' + esc(l.qty) : ''}</li>`).join('')}</ul></div>`, '📤 ابعت')) return;
+      if (!await confirmSheet('ابعت طلب العينة؟', `<div class="item"><b>${esc(who)}</b><ul class="lines">${payload.lines.map(l => `<li>${esc(productName(l.product_id))}${l.code ? ' — ' + esc(l.code) : ''}${l.pebble ? ' — حصوة ' + esc(l.pebble) : ''}${l.qty ? ' — ' + esc(l.qty) : ''}</li>`).join('')}</ul></div>`, '📤 ابعت')) return;
       btn.disabled = true;
       try {
         const r = await queue('sample', payload);
         if (r.error) return showErr(err, 'المصنع مقبلش: ' + r.error);
+        // (الموبايل / العنوان اللي اتكتب للعميل ← ميتسألش تاني لحد ما بيانات المصنع تتحدّث)
+        const cu = payload.customer_id && customerById(payload.customer_id);
+        if (cu) { if (payload.customer_phone) cu.phone = payload.customer_phone; if (payload.customer_address) cu.address = payload.customer_address; }
         sh.close(); tab = 'samples'; render();
         toast(r === 'sent' ? '✅ طلب العينة اتبعت للمصنع' : '📱 اتحفظ على الموبايل — هيتبعت لوحده أول ما النت يرجع', r === 'sent' ? 'good' : '');
       } catch (ex) { showErr(err, ex.message); }
@@ -905,7 +942,8 @@
     $('#ofCustomer', v).addEventListener('change', () => { paintCust(); recalc(); });
     ['#ofNote', '#ofNewName', '#ofNewPhone', '#ofNewAddress', '#ofFixPhone', '#ofFixAddress'].forEach(s2 => $(s2, v).addEventListener('input', recalc));
     // (عميل بيجرّب من العينات ← تليفونه بيتكتب لوحده)
-    $('#ofNewName', v).addEventListener('input', () => { const p = (s.prospects || []).find(x => x.name === $('#ofNewName', v).value.trim()); if (p && p.phone && !$('#ofNewPhone', v).value) { $('#ofNewPhone', v).value = p.phone; recalc(); } });
+    $('#ofNewName', v).addEventListener('input', () => { const p = (s.prospects || []).find(x => x.name === $('#ofNewName', v).value.trim()); if (!p) return;
+      if (p.phone && !$('#ofNewPhone', v).value) $('#ofNewPhone', v).value = p.phone; if (p.address && !$('#ofNewAddress', v).value) $('#ofNewAddress', v).value = p.address; recalc(); });
     $('#ofAdd', v).addEventListener('click', () => { if ($$('.oline', box).length >= 50) return toast('الحد 50 صنف', 'bad'); addLine(); recalc(); });
     // (لو رجع للطلب اللي كان بيكتبه)
     $('#ofCustomer', v).value = [...$('#ofCustomer', v).options].some(o => o.value === String(d.customer)) ? String(d.customer) : '';
