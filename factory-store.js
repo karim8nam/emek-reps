@@ -61,7 +61,7 @@ Tabs.store = (el, params) => {
           <td class="nowrap">${t.status === 'issued' ? `<button type="button" class="good small" data-recv="${t.id}">✅ تم الاستلام</button>` : ''}</td></tr>`).join('')}</tbody></table></div>
         <div class="muted" style="font-size:12px;margin-top:8px">هنا المفتوحة وآخر 14 يوم بس.</div>` : '<div class="empty">✅ مفيش تحويلات مفتوحة</div>'}`;
   } else {
-    const list = st.returns, pend = pendingOf('return_inspect');
+    const list = [...st.returns].reverse(), pend = pendingOf('return_inspect');   // (0.55.0) الأحدث فوق
     body.innerHTML = `${pend.length ? `<div class="notice warn">⏳ اتبعت ولسه الإدارة مسجّلتهوش: ${pend.map(opLabel).join('، ')}</div>` : ''}
       ${list.length ? `<div class="notice">${list.length} مرتجع «مواصفات فنية» اتوافق عليه ومستني الفحص. افحص البضاعة ودوس «🔬 افحص»: كل صنف اتصلّح (بيدخل الرواكد) ولا تالف.</div>
       <div class="table-wrap"><table><thead><tr><th>المرتجع</th><th>الأصناف</th><th></th></tr></thead><tbody>

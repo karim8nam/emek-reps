@@ -130,3 +130,56 @@ function mountLeftoverNear(box, o) {
   });
   return { refresh };
 }
+
+// ---------- (0.55.0) «💡 تصنيع مع بعض»: الطلبات اللي محتاجة تصنيع بنفس المنتج (والحصوة) ونفس الكود — أو كود قريب في درجة اللون من الكتالوج —
+// بنقترح تتصنع في نفس التشغيلة ورا بعض (توفير وقت التشغيل). كل طلب بيفضل له أمر تصنيعه. rows: [{order_number, product_id, product_name, code, pebble, left_kg}]
+// ← [{ kind: 'same' | 'near', idx: [index في rows], product, label, total }]
+function togetherGroups(rows) {
+  const groups = [], byProd = new Map();
+  rows.forEach((r, i) => {
+    if (!r || !String(r.code || '').trim()) return;
+    const k = `${r.product_id}|${r.pebble || ''}`;
+    if (!byProd.has(k)) byProd.set(k, []);
+    byProd.get(k).push(i);
+  });
+  for (const idx of byProd.values()) {
+    if (idx.length < 2) continue;
+    const parts = new Map(idx.map(i => [i, nearCodeParts(rows[i].code)]));
+    const sameMap = new Map();
+    for (const i of idx) { const key = parts.get(i).key; if (!sameMap.has(key)) sameMap.set(key, []); sameMap.get(key).push(i); }
+    const singles = [];
+    for (const [key, list] of sameMap) {
+      if (list.length > 1) groups.push({ kind: 'same', idx: list, product: rows[list[0]].product_name, label: 'نفس الكود ' + rows[list[0]].code, total: list.reduce((s, i) => s + Number(rows[i].left_kg || 0), 0) });
+      else singles.push(list[0]);
+    }
+    // قريب: نفس الأصل (R-511 و511) أو فرق الدرجة صغير (CIEDE2000 ≤ 9) — اللي مالوش درجة في الكتالوج مبيدخلش
+    const used = new Set();
+    for (let a = 0; a < singles.length; a++) {
+      if (used.has(singles[a])) continue;
+      const pa = parts.get(singles[a]), ca = nearColor(pa), grp = [singles[a]];
+      let why = '';
+      for (let b = a + 1; b < singles.length; b++) {
+        if (used.has(singles[b])) continue;
+        const pb = parts.get(singles[b]), cb = nearColor(pb);
+        let ok = '';
+        if (pa.base && pa.base === pb.base) ok = 'نفس الأصل ' + pa.base;
+        else if (ca && cb) { const d = nearDeltaE(ca.lab, cb.lab), lv = NEAR_LEVELS.find(x => d <= x[0] && x[0] <= 9); if (lv) ok = lv[1]; }
+        if (ok) { grp.push(singles[b]); used.add(singles[b]); why = why || ok; }
+      }
+      if (grp.length > 1) { used.add(singles[a]); groups.push({ kind: 'near', idx: grp, product: rows[grp[0]].product_name, label: `أكواد قريبة (${why}): ` + grp.map(i => rows[i].code).join(' ≈ '), total: grp.reduce((s, i) => s + Number(rows[i].left_kg || 0), 0) }); }
+    }
+  }
+  return groups;
+}
+// النوتة اللي فوق جدول «🏭 طلبات محتاجة تصنيع» — kg(n) = نص الكمية
+function togetherNoticeHtml(rows, groups, kg) {
+  if (!groups.length) return '';
+  return `<div class="notice together-box">💡 <b>اقتراح تصنيع مع بعض</b> — طلبات من نفس المنتج: شغّلهم في نفس التشغيلة ورا بعض عشان توفّر وقت التشغيل والتنضيف (كل طلب بيفضل له أمر تصنيعه):
+    <ul style="margin:6px 0 0;padding-inline-start:18px">${groups.map((g, n) => `<li><span class="badge ${g.kind === 'same' ? 'st-paid' : 'st-approved'}">${g.kind === 'same' ? '💡' : '≈'} ${n + 1}</span>
+      <b>${esc(g.product)}</b> — ${esc(g.label)}: ${g.idx.map(i => `طلب ${esc(rows[i].order_number)} (${esc(kg(rows[i].left_kg))})`).join(' + ')} = <b>${esc(kg(g.total))}</b></li>`).join('')}</ul></div>`;
+}
+// علامة الصف: رقم الاقتراح اللي هو فيه
+function togetherBadge(groups, i) {
+  const n = groups.findIndex(g => g.idx.includes(i));
+  return n < 0 ? '' : ` <span class="badge ${groups[n].kind === 'same' ? 'st-paid' : 'st-approved'}" title="${groups[n].kind === 'same' ? 'نفس الكود' : 'كود قريب'} — اعملهم مع بعض">${groups[n].kind === 'same' ? '💡' : '≈'} ${n + 1}</span>`;
+}

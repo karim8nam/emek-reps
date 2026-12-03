@@ -389,8 +389,72 @@
     ${c.why ? `<div class="note bad mt12">${esc(c.why)}</div>` : ''}
     ${c.out && c.out.state === 'failed' ? `<div class="actions"><button type="button" class="danger" data-drop="${esc(c.out.uid)}">امسحه</button></div>` : ''}
     ${c.quote ?`<div class="actions"><button type="button" class="good" data-qconfirm="${c.quote.id}">✅ العميل أكّد (يبقى طلب)</button></div>` : ''}
-    ${c.invoice ? `<div class="actions"><button type="button" class="secondary" data-complain="${c.invoice.id}">⚠️ مشكلة في الطلب (ناقص / لون غلط)</button></div>` : ''}</div>`;
+    ${c.invoice ? `<div class="actions"><button type="button" class="secondary" data-complain="${c.invoice.id}">⚠️ مشكلة في الطلب (ناقص / لون غلط)</button><button type="button" class="secondary" data-retform="${c.invoice.id}">↩️ مرتجع</button></div>` : ''}</div>`;
   };
+
+  // ---------- (sql/065) المرتجع من المندوب ← المبيعات تأكد السبب والاستلام (ومبينزلش من حساب العميل غير لما يتستلم)
+  const RRET_STATE = { pending: ['وصل المبيعات — مستني التأكيد', 'warn'], converted: ['اتأكد — قيد الاستلام', ''], rejected: ['اترفض', 'bad'] };
+  const RET_KIND_TXT = { excess: 'زيادة عن الطلب', technical: 'مواصفات فنية' };
+  const retQty = l => l.unit === 'ton' ? tons(l.kg) : `${qty(l.count)} ${l.type || ''}`;
+  function returnCards() {
+    const s = st(); if (!s) return [];
+    const list = s.returns || [], out = outbox().filter(x => x.kind === 'rep_return'), known = new Set(list.map(x => x.uid));
+    const inbox = (data.inbox || []).filter(i => i.kind === 'rep_return' && !known.has(i.uid) && !out.some(x => x.uid === i.uid));
+    const fromPayload = p => { const d = s.docs.find(x => Number(x.id) === Number(p.invoice_id)) || {};
+      return { customer: d.customer || '', number: d.number || '', kind: p.kind, reason: p.reason,
+        lines: (p.lines || []).map(l => { const dl = (d.lines || []).find(x => Number(x.line_no) === Number(l.invoice_line_no)) || {}; return { item: dl.item || 'صنف', unit: dl.unit, kg: l.quantity_kg, count: l.count, type: dl.type }; }) }; };
+    return [
+      ...out.map(o => ({ at: o.created_at, ...fromPayload(o.payload), stage: o.state === 'failed' ? ['مقبلش: ' + o.error, 'bad'] : ['على الموبايل — لسه متبعتش', 'gray'], out: o })),
+      ...inbox.map(i => ({ at: i.created_at, ...fromPayload(i.payload), stage: i.error ? ['مقبلش: ' + i.error, 'bad'] : ['اتبعت — مستني المصنع يستلمه', 'gray'] })),
+      ...list.map(x => ({ at: x.created_at, customer: x.customer, number: x.invoice_number, kind: x.kind, reason: x.reason, lines: x.lines, note: x.note, return_number: x.return_number,
+        stage: x.status === 'converted' && x.return_status === 'received' ? ['✅ اتستلم — نزل من حساب العميل', 'good'] : RRET_STATE[x.status] || [x.status, ''] })),
+    ].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+  }
+  const returnCardHtml = k => `<div class="item"><div class="item-head"><b>↩️ ${esc(k.customer || '')}</b><span class="chip ${k.stage[1]}">${esc(k.stage[0])}</span></div>
+    <div class="item-sub">فاتورة ${esc(k.number || '')} — ${esc(RET_KIND_TXT[k.kind] || '')} — ${esc(fmtDateTime(k.at))}${k.return_number ? ' — مرتجع ' + esc(k.return_number) : ''}</div>
+    <ul class="lines">${(k.lines || []).map(l => `<li>${esc(l.item)} — ${esc(retQty(l))}</li>`).join('')}</ul>
+    ${k.reason ? `<div class="item-sub">${esc(k.reason)}</div>` : ''}${k.note ? `<div class="item-sub">❌ ${esc(k.note)}</div>` : ''}
+    ${k.out && k.out.state === 'failed' ? `<div class="actions"><button type="button" class="danger" data-drop="${esc(k.out.uid)}">امسحه</button></div>` : ''}</div>`;
+  function returnForm(docId) {
+    const s = st(), d = s.docs.find(x => Number(x.id) === Number(docId));
+    if (!d) return toast('الفاتورة دي مش موجودة — حدّث الصفحة', 'bad');
+    const sh = openSheet('↩️ مرتجع', `<div class="note">${esc(d.customer)} — فاتورة ${esc(d.number)}${d.exit_at ? ' — خرجت ' + esc(fmtDate(d.exit_at)) : ''}. المرتجع بيوصل المبيعات تأكد السبب، وبينزل من حساب العميل لما المصنع يستلم البضاعة.</div>
+      <div class="seg" id="rtKind"><button type="button" data-k="excess" class="on">📦 زيادة عن الطلب</button><button type="button" data-k="technical">🔬 مواصفات فنية</button></div>
+      <h3>الأصناف اللي راجعة</h3>
+      <div class="list">${d.lines.map(l => `<div class="item"><label class="check-line"><input type="checkbox" data-rl="${l.line_no}"> ${esc(lineText(l))}</label>
+        <input data-rq="${l.line_no}" inputmode="decimal" dir="ltr" class="hidden" placeholder="${l.unit === 'ton' ? 'الكمية الراجعة بالكيلو' : 'العدد الراجع (' + esc(l.type || '') + ')'}"></div>`).join('')}</div>
+      <label class="mt12">السبب<textarea id="rtWhy" maxlength="300" placeholder="مثلًا: العميل طلب أقل / اللون مش مطابق"></textarea></label>
+      <label>ملاحظة (اختياري)<input id="rtNote" maxlength="500"></label>
+      <div class="error hidden" id="rtErr"></div>
+      <button type="button" class="primary big" id="rtSend">📤 ابعت المرتجع للمبيعات</button>`);
+    const b = sh.el;
+    let kind = 'excess';
+    $('#rtKind', b).onclick = e => { const k = e.target.closest('[data-k]'); if (!k) return; kind = k.dataset.k; $$('#rtKind button', b).forEach(x => x.classList.toggle('on', x === k)); };
+    b.addEventListener('change', e => { const c = e.target.closest('[data-rl]'); if (c) $(`[data-rq="${c.dataset.rl}"]`, b).classList.toggle('hidden', !c.checked); });
+    $('#rtSend', b).onclick = async e => {
+      const btn = e.currentTarget, err = $('#rtErr', b); err.classList.add('hidden');
+      const lines = [];
+      for (const c of $$('[data-rl]', b).filter(x => x.checked)) {
+        const l = d.lines.find(x => Number(x.line_no) === Number(c.dataset.rl)), v = normDigits($(`[data-rq="${c.dataset.rl}"]`, b).value).trim();
+        if (!(Number(v) > 0)) return showErr(err, `اكتب ${l.unit === 'ton' ? 'الكمية الراجعة بالكيلو' : 'العدد الراجع'} من «${l.item}»`);
+        if (l.unit !== 'ton' && !/^\d+$/.test(v)) return showErr(err, `العدد الراجع من «${l.item}» لازم رقم صحيح`);
+        lines.push(l.unit === 'ton' ? { invoice_line_no: l.line_no, quantity_kg: v } : { invoice_line_no: l.line_no, count: v });
+      }
+      if (!lines.length) return showErr(err, 'علّم على الأصناف اللي راجعة');
+      const why = $('#rtWhy', b).value.trim(), note = $('#rtNote', b).value.trim();
+      if (why.length < 2) return showErr(err, 'اكتب سبب المرتجع');
+      const payload = { invoice_id: d.id, kind, reason: why, lines, ...(note ? { note } : {}) };
+      if (!await confirmSheet('ابعت المرتجع للمبيعات؟', `<div class="item"><b>↩️ ${esc(d.customer)} — ${esc(RET_KIND_TXT[kind])}</b><div class="item-sub">فاتورة ${esc(d.number)} — ${lines.length} صنف — ${esc(why)}</div></div>`, '📤 ابعت')) return;
+      btn.disabled = true;
+      try {
+        const r = await queue('rep_return', payload);
+        if (r.error) return showErr(err, 'المصنع مقبلوش: ' + r.error);
+        sh.close(); render();
+        toast(r === 'sent' ? '✅ المرتجع وصل المبيعات' : '📱 اتحفظ على الموبايل — هيتبعت لوحده أول ما النت يرجع', r === 'sent' ? 'good' : '');
+      } catch (ex) { showErr(err, ex.message); }
+      finally { if (btn.isConnected) btn.disabled = false; }
+    };
+  }
 
   // «✅ العميل أكّد» عرض السعر ← بيبقى طلب (المبيعات بتتابعه والمصنع بيبدأ)
   async function quoteConfirm(id) {
@@ -755,15 +819,16 @@
     if (d) { if (await confirmSheet('مسح', 'تمسح الحاجة دي من الموبايل؟ (مبتتبعتش)', 'امسح', 'danger')) { dropOut(d.dataset.drop); render(); } return; }
     const k = e.target.closest('[data-complain]');
     if (k) return complaintForm(Number(k.dataset.complain));
+    const rf = e.target.closest('[data-retform]'); if (rf) return returnForm(Number(rf.dataset.retform));      // (sql/065)
     const ap = e.target.closest('[data-sapprove]'); if (ap) return sampleApproveSheet(Number(ap.dataset.sapprove));
     const sp = e.target.closest('[data-sproblem]'); if (sp) return sampleProblemForm(Number(sp.dataset.sproblem));
     const qc = e.target.closest('[data-qconfirm]'); if (qc) return quoteConfirm(Number(qc.dataset.qconfirm));
   }
   $('#view').addEventListener('click', cardClick);
-  $('#sheetRoot').addEventListener('click', e => { if (e.target.closest('[data-drop], [data-complain], [data-sapprove], [data-sproblem], [data-qconfirm]')) cardClick(e); });
+  $('#sheetRoot').addEventListener('click', e => { if (e.target.closest('[data-drop], [data-complain], [data-retform], [data-sapprove], [data-sproblem], [data-qconfirm]')) cardClick(e); });
 
   function renderHome(v) {
-    const s = st(), orders = orderCards(), cols = collectionCards(), ks = complaintCards();
+    const s = st(), orders = orderCards(), cols = collectionCards(), ks = complaintCards(), rts = returnCards();
     const debt = s.customers.reduce((t, c) => t + Math.max(0, Number(c.balance)), 0);
     const waiting = orders.filter(c => !['good', 'bad'].includes(c.stage[1])).length;      // (لسه مخرجتش ومش ملغية)
     const ready = (s.samples || []).filter(x => x.status === 'ready').length;
@@ -779,6 +844,7 @@
       <h3>طلباتي وطلبات عملائي</h3>
       <div class="list">${orders.slice(0, 20).map(orderCardHtml).join('') || '<div class="empty">لسه مفيش طلبات</div>'}</div>
       ${ks.length ? `<h3>الشكاوى وطلبات الاستبدال${openKs.length ? ` (${openKs.length} مفتوحة)` : ''}</h3><div class="list">${ks.slice(0, 10).map(complaintCardHtml).join('')}</div>` : ''}
+      ${rts.length ? `<h3>↩️ المرتجعات</h3><div class="list">${rts.slice(0, 10).map(returnCardHtml).join('')}</div>` : ''}
       <h3>بلاغات التحصيل</h3>
       <div class="list">${cols.slice(0, 15).map(collectionCardHtml).join('') || '<div class="empty">لسه مفيش بلاغات</div>'}</div>`;
     $$('[data-go]', v).forEach(b => { b.onclick = () => { tab = b.dataset.go; render(); window.scrollTo(0, 0); }; });

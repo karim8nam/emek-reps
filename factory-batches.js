@@ -12,14 +12,18 @@ const pendingOf = op => waitingOps().filter(w => w.payload && w.payload.op === o
 
 // ---------- 🏭 أوامر التصنيع: الطلبات المحتاجة تصنيع + أوامر التصنيع (آخر 30 يوم واللي بيتعمل)
 Tabs.orders = (el, params) => {
-  const st = S(), q = (params.q || '').trim().toLowerCase(), status = params.status || 'all';
+  const st = S(), toMake = [...S().to_make].sort((a, b) => (Date.parse(b.approved_at) - Date.parse(a.approved_at)) || (Number(b.order_id) - Number(a.order_id)) || (Number(a.line_no) - Number(b.line_no))),   // (0.55.0) الطلب الأحدث فوق
+    q = (params.q || '').trim().toLowerCase(), status = params.status || 'all';
   const peb = (oid, ln) => (st.pebbles.find(x => Number(x.order_id) === Number(oid) && Number(x.line_no) === Number(ln)) || {}).pebble || null;
   const list = st.batches.filter(b => (status === 'all' || b.status === status) && (!q || [b.number, b.code, b.product_name, b.customer].some(v => String(v || '').toLowerCase().includes(q))));
   const pend = pendingOf('batch_create');
-  el.innerHTML = `${st.to_make.length ? `<div class="panel" style="margin-bottom:16px"><div class="panel-head"><h2>🏭 طلبات محتاجة تصنيع (${st.to_make.length})</h2></div>
+  // (0.55.0) «💡 تصنيع مع بعض»: نفس المنتج والحصوة ونفس الكود أو كود قريب
+  const mk = toMake.map(r => ({ ...r, pebble: peb(r.order_id, r.line_no) })), together = mk.length > 1 ? togetherGroups(mk) : [];
+  el.innerHTML = `${toMake.length ? `<div class="panel" style="margin-bottom:16px"><div class="panel-head"><h2>🏭 طلبات محتاجة تصنيع (${toMake.length})</h2></div>
       <div class="notice">طلبات العملاء المعتمدة. «🏭 أمر تصنيع» بيعمل الباتش محجوز للطلب وعميله، ولما يتعلّم «تم التنفيذ» بيظهر للمبيعات في «جاهز للتسليم».</div>
+      ${togetherNoticeHtml(mk, together, kgText)}
       <div class="table-wrap"><table><thead><tr><th>الطلب</th><th>العميل</th><th>الصنف</th><th>المطلوب</th><th class="num">اتعمل له</th><th class="num">فاضل يتصنع</th><th></th></tr></thead><tbody>
-        ${st.to_make.map((r, i) => { const pb = peb(r.order_id, r.line_no); return `<tr><td class="nowrap"><b>${esc(r.order_number)}</b><div class="muted" style="font-size:12px">${esc(fmtDate(r.approved_at))}</div></td><td>${esc(r.customer_name)}</td>
+        ${toMake.map((r, i) => { const pb = peb(r.order_id, r.line_no); return `<tr><td class="nowrap"><b>${esc(r.order_number)}</b>${togetherBadge(together, i)}<div class="muted" style="font-size:12px">${esc(fmtDate(r.approved_at))}</div></td><td>${esc(r.customer_name)}</td>
           <td>${esc(r.product_name)}${r.code || pb ? `<div class="muted" style="font-size:12px">${esc([r.code, pb ? 'حصوة ' + pb : ''].filter(Boolean).join(' — '))}</div>` : ''}</td><td class="nowrap">${esc(lineQtyText(r))}</td>
           <td class="num">${Number(r.made_kg) + Number(r.other_out_kg) ? esc(kgText(Number(r.made_kg) + Number(r.other_out_kg))) : '<span class="muted">—</span>'}</td>
           <td class="num"><b>${esc(kgText(r.left_kg))}</b></td><td class="nowrap"><button type="button" class="primary small" data-make="${i}">🏭 أمر تصنيع</button></td></tr>`; }).join('')}
@@ -40,7 +44,7 @@ Tabs.orders = (el, params) => {
     if (a && a.dataset.act === 'plan') return planForm();
     const mk = e.target.closest('[data-make]');
     if (mk) {
-      const r = st.to_make[+mk.dataset.make], p = productOf(r.product_id);
+      const r = toMake[+mk.dataset.make], p = productOf(r.product_id);
       if (!p) return showError(null, 'المنتج ده مش في التركيبات — حدّث الصفحة');
       if (!p.active) return showError(null, `المنتج «${p.name}» متوقف — شغّله من «🧪 التركيبات»`);
       const pb = peb(r.order_id, r.line_no);
@@ -50,6 +54,76 @@ Tabs.orders = (el, params) => {
     }
   });
 };
+
+// ---------- (sql/065) 💬 متابعة العملاء: حالة الطلب ورسالة الواتساب للعميل من كمبيوتر المصنع (باسم موظف التصنيع)
+const fuWa = num => { let n = String(num || '').replace(/[^0-9]/g, ''); if (!n) return ''; if (n.startsWith('00')) n = n.slice(2); else if (n.startsWith('0')) n = '2' + n; return 'https://wa.me/' + n; };
+const fuFill = (tpl, ctx) => String(tpl || '').replace(/\{([^{}\n]{1,30})\}/g, (m, k) => (k in ctx ? String(ctx[k] ?? '') : m));
+const fuStatus = id => (S().statuses || []).find(s => Number(s.id) === Number(id)) || null;
+Tabs.followup = (el, params) => {
+  const st = S(), q = (params.q || '').trim().toLowerCase(), rows = st.followup || [];
+  const list = rows.filter(r => !q || [r.customer, r.number, r.items, r.phone].some(v => String(v || '').toLowerCase().includes(q)));
+  const pend = pendingOf('order_status').concat(pendingOf('order_message'));
+  el.innerHTML = `<div class="panel"><div class="panel-head"><h2>💬 متابعة العملاء (${rows.length})</h2>
+      <div class="tools"><input type="search" id="fuQ" placeholder="بحث بالعميل أو رقم الطلب" style="width:240px" value="${esc(params.q || '')}"></div></div>
+    <div class="notice">الطلبات اللي لسه متسلّمتش: «🔄 الحالة» تحدّد حالة الطلب، و«📲 واتساب» بيفتح محادثة العميل والرسالة مكتوبة (راجعها ودوس إرسال هناك). «جاري التنفيذ» و«تم التنفيذ» بيتحطوا لوحدهم من أوامر التصنيع.</div>
+    ${pend.length ? `<div class="notice warn">⏳ ${pend.length} تحديث اتبعت ولسه الإدارة مسجّلتهوش.</div>` : ''}
+    <div class="table-wrap">${list.length ? `<table><thead><tr><th>الطلب</th><th>العميل</th><th>الأصناف</th><th>الحالة</th><th></th></tr></thead><tbody>
+      ${list.slice(0, 80).map(r => { const s = fuStatus(r.status_id); return `<tr><td class="nowrap"><b>${esc(r.number)}</b><div class="muted" style="font-size:12px">${esc(fmtDate(r.created_at))}</div></td>
+        <td>${esc(r.customer)}${r.phone ? `<div class="muted" style="font-size:12px" dir="ltr">${esc(r.phone)}</div>` : ''}</td><td style="font-size:13px">${esc(r.items || '')}</td>
+        <td class="nowrap">${s ? `<span class="status-chip">${esc(s.name)}</span>` : '<span class="muted">لسه مفيش حالة</span>'}${r.status_at ? `<div class="muted" style="font-size:12px">${esc(timeAgo(r.status_at))}</div>` : ''}
+          ${r.last_msg_at ? `<div class="muted" style="font-size:12px">📲 ${esc(timeAgo(r.last_msg_at))}</div>` : ''}</td>
+        <td class="nowrap"><button type="button" class="secondary small" data-fu-st="${r.id}">🔄 الحالة</button><button type="button" class="good small" data-fu-wa="${r.id}">📲 واتساب</button></td></tr>`; }).join('')}
+      </tbody></table>` : `<div class="empty">${rows.length ? 'مفيش طلب بالاسم ده' : 'مفيش طلبات مفتوحة'}</div>`}</div></div>`;
+  $('#fuQ', el).addEventListener('input', debounce(e => { F.params = { ...params, q: e.target.value }; render(); setTimeout(() => { const s = $('#fuQ'); if (s) { s.focus(); s.setSelectionRange(s.value.length, s.value.length); } }, 0); }, 300));
+  el.addEventListener('click', e => {
+    const b = e.target.closest('[data-fu-st],[data-fu-wa]'); if (!b) return;
+    const r = rows.find(x => Number(x.id) === Number(b.dataset.fuSt || b.dataset.fuWa)); if (!r) return;
+    if (b.dataset.fuSt) return fuStatusForm(r);
+    fuWhatsapp(r, r.status_id, r.status_note);
+  });
+};
+function fuStatusForm(r) {
+  const manual = (S().statuses || []).filter(s => !s.system_key);
+  if (!manual.length) return showError(null, 'مفيش حالات — الإدارة تضيفها من «الإعدادات ← حالات الطلب والواتساب»');
+  const m = openModal({ title: '🔄 حالة الطلب', small: `${r.number} — ${r.customer}`,
+    body: `<label>الحالة<select id="fsS">${manual.map(s => `<option value="${s.id}"${Number(r.status_id) === Number(s.id) ? ' selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label>
+      <label style="margin-top:12px">ملاحظة (اختياري — بتظهر في المتابعة)<textarea id="fsN" maxlength="500"></textarea></label>
+      ${r.phone ? '<label class="check" style="margin-top:12px"><input type="checkbox" id="fsWa" checked> بعدها افتح رسالة الواتساب للعميل</label>' : '<div class="notice warn">العميل ملوش رقم موبايل — الإدارة تضيفه من ملف العميل.</div>'}
+      <div class="form-error hidden" id="fsErr"></div>
+      <div class="modal-actions"><button type="button" class="primary" id="fsOk">حفظ الحالة</button><button type="button" class="secondary" id="fsBack">رجوع</button></div>` });
+  $('#fsBack', m.el).addEventListener('click', () => m.close());
+  $('#fsOk', m.el).addEventListener('click', e => busy(e.currentTarget, async () => {
+    const sid = Number($('#fsS', m.el).value), note = $('#fsN', m.el).value.trim(), wa = $('#fsWa', m.el) && $('#fsWa', m.el).checked;
+    const res = await submitOp({ op: 'order_status', doc_id: Number(r.doc_id), status_id: sid, note: note || null, label: `حالة الطلب ${r.number}: ${(fuStatus(sid) || {}).name || ''}` });
+    m.close();
+    if (afterSubmit(res, '✅ اتحدثت حالة الطلب') && wa) fuWhatsapp(r, sid, note);
+  }));
+}
+function fuWhatsapp(r, statusId, note) {
+  const st = S(), statuses = st.statuses || [];
+  const ctx = s => ({ 'العميل': r.customer, 'رقم_الطلب': r.number, 'الحالة': s ? s.name : '', 'الإجمالي': '', 'الباقي': '', 'التاريخ': fmtDate(new Date()),   // (التصنيع مبيشوفش فلوس)
+    'المندوب': r.rep_name || '', 'تليفون_المندوب': r.rep_phone || '', 'الشركة': st.company || '', 'تليفون_الشركة': st.company_phone || '', 'ملاحظة': note || '' });
+  const m = openModal({ title: '📲 رسالة واتساب للعميل', small: `${r.customer} — ${r.number}`,
+    body: `<div class="form"><label>الرسالة عن<select id="fwS"><option value="">رسالة عامة (من غير حالة)</option>${statuses.map(s => `<option value="${s.id}"${Number(statusId) === Number(s.id) ? ' selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label>
+        <label>رقم الواتساب<input id="fwP" dir="ltr" maxlength="20" value="${esc(r.phone || '')}" placeholder="01xxxxxxxxx"></label>
+        <label class="full">نص الرسالة (تقدر تعدّله قبل ما تبعته)<textarea id="fwB" maxlength="2000" style="min-height:140px"></textarea></label></div>
+      <div class="notice">الواتساب هيفتح على رقم العميل والرسالة مكتوبة — راجعها ودوس إرسال هناك. بيتسجل في متابعة الطلب إن الرسالة اتفتحت.</div>
+      <div class="form-error hidden" id="fwErr"></div>
+      <div class="modal-actions"><button type="button" class="good" id="fwOk">📲 افتح الواتساب</button><button type="button" class="secondary" id="fwBack">رجوع</button></div>` });
+  const b = m.el;
+  const fill = () => { const s = fuStatus($('#fwS', b).value); $('#fwB', b).value = fuFill(s && s.template ? s.template : 'مرحبًا {العميل}،\n\n{الشركة}', ctx(s)); };
+  fill();
+  $('#fwS', b).addEventListener('change', fill);
+  $('#fwBack', b).addEventListener('click', () => m.close());
+  $('#fwOk', b).addEventListener('click', e => busy(e.currentTarget, async () => {
+    const phone = normDigits($('#fwP', b).value), body = $('#fwB', b).value.trim(), sid = $('#fwS', b).value;
+    if (!fuWa(phone)) return showError($('#fwErr', b), 'اكتب رقم واتساب العميل');
+    if (!body) return showError($('#fwErr', b), 'الرسالة فاضية');
+    window.open(fuWa(phone) + '?text=' + encodeURIComponent(body), '_blank');
+    const res = await submitOp({ op: 'order_message', doc_id: Number(r.doc_id), status_id: sid ? Number(sid) : null, phone, body, label: `رسالة واتساب للعميل ${r.customer}` });
+    m.close(); afterSubmit(res, '✅ اتفتح الواتساب — دوس إرسال هناك');
+  }));
+}
 
 function batchesTable(list) {
   if (!list.length) return '<div class="empty">مفيش أوامر تصنيع هنا</div>';
@@ -389,7 +463,7 @@ function batchSheetHtml(b) {
   const pkTotal = pks.reduce((s, p) => s + gramsOf(p.weight) * BigInt(p.count), 0n);
   const blank = (n, cols) => Array.from({ length: n }, () => `<tr>${'<td></td>'.repeat(cols)}</tr>`).join('');
   const contShort = p => p.cont_name ? String(p.cont_name).split(' — ').slice(1).join(' — ') : '';
-  return `<div class="sheet${b.status === 'cancelled' ? ' sheet-cancelled' : ''}">
+  return `<div class="sheet sheet-compact${b.status === 'cancelled' ? ' sheet-cancelled' : ''}">
     ${b.status === 'cancelled' ? '<div class="sheet-watermark"><span>ملغي</span></div>' : ''}
     <div class="sheet-head">
       <div><div class="sheet-title">بيان تصنيع</div><div class="sheet-sub">${esc(b.product_name + pebbleTag(b.pebble))}</div>
@@ -646,7 +720,7 @@ Tabs.run = (el) => {
 
 // ---------- 📋 خطة الإنتاج: اختيار باتشات اليوم ← حفظ ← طباعة ← «📤 ابعت للإدارة: جاري التنفيذ» (كله بالتاريخ)
 function planSheetHtml(date, rows, note) {
-  return `<div class="sheet"><div class="sheet-head"><div><div class="sheet-title">خطة الإنتاج</div><div class="sheet-sub">${esc(fmtDate(date + 'T12:00:00'))}</div></div>
+  return `<div class="sheet sheet-compact"><div class="sheet-head"><div><div class="sheet-title">خطة الإنتاج</div><div class="sheet-sub">${esc(fmtDate(date + 'T12:00:00'))}</div></div>
       <div class="sheet-no"><small>عدد الباتشات</small><b>${rows.length}</b></div></div>
     ${note ? `<div class="sheet-note"><b>ملاحظات:</b> ${esc(note)}</div>` : ''}
     <table class="sheet-table"><thead><tr><th>#</th><th>الباتش</th><th>المنتج</th><th>الكود</th><th>العميل / الطلب</th><th class="num">الكمية</th><th>العبوات</th><th class="sheet-check">✓</th></tr></thead><tbody>

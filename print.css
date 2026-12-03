@@ -48,6 +48,32 @@ body .doc-sheet tbody>tr:nth-child(n)>td{background:transparent;box-shadow:none}
 .sheet .payroll-table td:first-child{min-width:0}
 .sheet .payroll-table td b{font-size:12.5px}
 .sheet .sheet-sign-col{width:70px}
+/* (0.55.0) ورق التصنيع (بيان التصنيع وخطة الإنتاج): خط ومسافات أصغر — الورقة تيجي في صفحة A4 واحدة */
+.sheet-compact{font-size:12.5px;line-height:1.35;padding:16px 18px}
+.sheet-compact .sheet-head{padding-bottom:6px;margin-bottom:8px;border-bottom-width:2px}
+.sheet-compact .sheet-title{font-size:19px}
+.sheet-compact .sheet-sub{font-size:14px;margin-top:2px}
+.sheet-compact .sheet-no{padding:3px 12px;min-width:100px;border-width:2px}
+.sheet-compact .sheet-no small{font-size:10.5px}
+.sheet-compact .sheet-no b{font-size:21px}
+.sheet-compact .sheet-no .sheet-code{font-size:14px}
+.sheet-compact .sheet-tag{margin-top:3px;padding:1px 8px;font-size:11px}
+.sheet-compact .sheet-info{gap:3px 10px;margin-bottom:8px}
+.sheet-compact .sheet-info small{font-size:10px}
+.sheet-compact .sheet-info b{font-size:12.5px}
+.sheet-compact th,.sheet-compact td{padding:3px 6px}
+.sheet-compact .sheet-table td b{font-size:13px}
+.sheet-compact .sheet-notes{font-size:11px}
+.sheet-compact .sheet-check{width:30px}
+.sheet-compact .sheet-note{margin-top:6px;padding:4px 8px}
+.sheet-compact .sheet-boxes{gap:10px;margin-top:8px}
+.sheet-compact .sheet-boxes h4{margin:0 0 3px;font-size:12.5px}
+.sheet-compact .sheet-blank td{height:21px}
+.sheet-compact .sheet-sign{margin-top:12px;gap:12px}
+.sheet-compact .sheet-sign div{font-size:12px}
+.sheet-compact .sheet-sign span{height:20px}
+.sheet-compact .sheet-foot{margin-top:6px;font-size:10px}
+.sheet-compact .sheet-was{font-size:10px}
 
 /* ---------- عرض السعر / الفاتورة / إذن تسليم البضاعة على خلفية الشركة (A4)
    المسافات (من فوق ومن تحت ومن الجنب) جاية من «الإعدادات ← خلفيات الطباعة» كمتغيرات على الورقة نفسها */
