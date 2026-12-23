@@ -12,11 +12,11 @@ Tabs.formulas = (el, params) => {
     const list = st.products.filter(p => !q || p.name.toLowerCase().includes(q) || p.lines.some(l => String(l.material).toLowerCase().includes(q)));
     $('#prTable', el).innerHTML = list.length ? `<table><thead><tr><th>المنتج</th><th>الخامات</th><th>إصدار التركيبة</th><th>آخر تعديل</th><th>الحالة</th><th></th></tr></thead><tbody>
       ${list.map(p => `<tr><td><b>${esc(p.name)}</b>${p.notes ? `<div class="muted" style="font-size:12px">${esc(p.notes)}</div>` : ''}</td>
-        <td>${p.lines.length} خامة</td><td>${esc(p.formula_version)}</td>
+        <td>${p.lines.length ? p.lines.length + ' خامة' : '<span class="badge st-pending">من غير تركيبة</span>'}</td><td>${esc(p.formula_version)}</td>
         <td class="nowrap">${esc(p.updated_by || '')}<div class="muted" style="font-size:12px">${esc(fmtDate(p.updated_at))}</div></td>
         <td>${p.active ? '<span class="badge st-paid">شغال</span>' : '<span class="badge st-cancelled">متوقف</span>'}</td>
-        <td class="nowrap"><button type="button" class="secondary small" data-view="${p.id}">عرض</button>
-          <button type="button" class="secondary small" data-edit="${p.id}">تعديل التركيبة</button>
+        <td class="nowrap">${p.lines.length ? `<button type="button" class="secondary small" data-view="${p.id}">عرض</button>` : ''}
+          <button type="button" class="secondary small" data-edit="${p.id}">${p.lines.length ? 'تعديل التركيبة' : 'اكتب تركيبة'}</button>
           ${p.active ? `<button type="button" class="primary small" data-batch="${p.id}">🏭 أمر تصنيع</button>` : ''}</td></tr>`).join('')}
       </tbody></table>` : (st.products.length ? '<div class="empty">مفيش نتايج</div>' : '');
   };

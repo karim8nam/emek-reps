@@ -270,7 +270,7 @@ function batchForm(p, prefill = {}) {
   const prodPk = p.packaging || [];
   let continues = prefill.continues || null;
   const m = openModal({
-    title: (continues ? '🔁 أمر تصنيع كمالة — ' : '🏭 أمر تصنيع — ') + p.name, small: `التركيبة إصدار ${p.formula_version} — ${p.lines.length} خامة${order ? ` — للطلب ${order.number}` : ''}`, wide: true,
+    title: (continues ? '🔁 أمر تصنيع كمالة — ' : '🏭 أمر تصنيع — ') + p.name, small: `${p.lines.length ? `التركيبة إصدار ${p.formula_version} — ${p.lines.length} خامة` : 'المنتج من غير تركيبة'}${order ? ` — للطلب ${order.number}` : ''}`, wide: true,
     body: `${order ? `<div class="notice">📦 للطلب ${esc(order.number)} (السطر ${esc(order.line_no)}) — الباتش هيبقى محجوز للطلب ده وعميله، ولما يتعلّم «تم التنفيذ» يظهر في «جاهز للتسليم».</div>` : ''}<div id="boCont"></div>
       <datalist id="boCodes">${(st.codes || []).map(c => `<option value="${esc(c)}"></option>`).join('')}</datalist>
       <div class="form">
@@ -366,7 +366,7 @@ function batchForm(p, prefill = {}) {
   const current = () => {
     const pkg = pk.read(), L = readLefts(), E = readExtras(), nf = $('#boNoFormula', b).checked;
     const fromPk = pkg.rows.length > 0 || !!pkg.bad;
-    let f = null, total = null, bad = pkg.bad || L.bad || E.bad;
+    let f = null, total = null, bad = !nf && !p.lines.length ? `«${p.name}» من غير تركيبة — اكتب تركيبته الأول من «🧪 التركيبات» (أو علّم «من غير تركيبة»)` : pkg.bad || L.bad || E.bad;
     if (!bad) {
       if (nf) {
         total = L.total + E.total; f = 0n;
