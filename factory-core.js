@@ -1,6 +1,6 @@
 // صفحة التصنيع (sql/036) — بتترفع جنب صفحة المناديب على GitHub Pages (factory.html) وبتتفتح من كمبيوتر المصنع.
 // بتكلّم Supabase بس، بحساب «صفحة التصنيع» (مش موظف):
-//   - بتقرا «صورة التصنيع» (prod_link_state): التركيبات، الطلبات اللي محتاجة تصنيع، الباتشات وورقها، الخطط، مخزن المصنع (من غير أسعار)،
+//   - بتقرا «صورة التصنيع» (prod_link_state): التركيبات، الطلبات اللي محتاجة تصنيع، الباتشات وورقها، الخطط، المخازن (من غير أسعار)،
 //     التحويلات والمرتجعات اللي مستنية الفحص، ونتيجة كل عملية اتبعتت (رقم الباتش مثلًا).
 //   - بتبعت كل عملية (prod_link_submit) برقم من الصفحة (uid) — فلو اتبعتت مرتين مبتتكررش — والإدارة بتسجّلها باسم موظف التصنيع.
 // اللي بيتعمل والنت قاطع بيستنى على الكمبيوتر (localStorage) ويتبعت لوحده أول ما النت يرجع.
@@ -258,7 +258,7 @@ function paintHeader() {
   set('home', problemOps().length);
   set('orders', st ? (st.to_make || []).length : 0);
   set('run', st ? (st.batches || []).filter(b => b.status === 'in_progress').length : 0);
-  set('store', st ? (st.transfers || []).filter(t => t.status === 'issued').length + (st.returns || []).length : 0);
+  set('store', st ? (st.returns || []).length : 0);
 }
 
 // ---------- الإرسال: كل عملية بتتحفظ على الكمبيوتر الأول، وبعدين بتتبعت (ولو النت قاطع بتستنى)
@@ -342,9 +342,8 @@ Tabs.home = (el) => {
     <div class="grid">
       ${card('🏭 طلبات محتاجة تصنيع', st.to_make.length, 'طلبات العملاء المعتمدة', 'orders')}
       ${card('⚙️ باتشات بتتعمل', running.length, running.filter(b => b.started_at).length ? `منها ${running.filter(b => b.started_at).length} جاري التنفيذ` : '', 'run')}
-      ${card('🚚 خامات في الطريق', st.transfers.filter(t => t.status === 'issued').length, 'أول ما توصل: «✅ تم الاستلام»', 'store', { tab: 'transfers' })}
       ${card('🔬 مرتجعات للفحص', st.returns.length, 'مواصفات فنية', 'store', { tab: 'returns' })}
-      ${card('قربت تخلص في مخزن المصنع', `<span class="${low.length ? 'out' : ''}">${low.length}</span>`, 'اطلبها من مخزن الإدارة', 'store', { tab: 'materials' })}
+      ${card('خامات ومستلزمات قربت تخلص', `<span class="${low.length ? 'out' : ''}">${low.length}</span>`, 'محتاجة شراء', 'store', { tab: 'materials' })}
     </div>
     <div class="panel" style="margin-top:16px"><div class="panel-head"><h2>📨 العمليات اللي اتبعتت</h2></div>
       ${probs.length ? `<div class="notice bad"><b>⛔ ${probs.length} عملية الإدارة مقبلتهاش:</b></div>

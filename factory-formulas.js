@@ -11,7 +11,7 @@ Tabs.formulas = (el, params) => {
     const q = normDigits($('#prSearch', el).value).toLowerCase();
     const list = st.products.filter(p => !q || p.name.toLowerCase().includes(q) || p.lines.some(l => String(l.material).toLowerCase().includes(q)));
     $('#prTable', el).innerHTML = list.length ? `<table><thead><tr><th>المنتج</th><th>الخامات</th><th>إصدار التركيبة</th><th>آخر تعديل</th><th>الحالة</th><th></th></tr></thead><tbody>
-      ${list.map(p => `<tr><td><b>${esc(p.name)}</b>${p.notes ? `<div class="muted" style="font-size:12px">${esc(p.notes)}</div>` : ''}</td>
+      ${list.map(p => `<tr><td><b>${esc(p.name)}</b>${p.store ? ` <span class="badge" title="الخامات والتعبئة بتتسحب من المخزن ده">🏬 ${esc(storeName(p.store))}</span>` : ''}${p.notes ? `<div class="muted" style="font-size:12px">${esc(p.notes)}</div>` : ''}</td>
         <td>${p.lines.length ? p.lines.length + ' خامة' : '<span class="badge st-pending">من غير تركيبة</span>'}</td><td>${esc(p.formula_version)}</td>
         <td class="nowrap">${esc(p.updated_by || '')}<div class="muted" style="font-size:12px">${esc(fmtDate(p.updated_at))}</div></td>
         <td>${p.active ? '<span class="badge st-paid">شغال</span>' : '<span class="badge st-cancelled">متوقف</span>'}</td>
@@ -68,7 +68,8 @@ function productForm(p) {
     title: isNew ? 'منتج جديد' : 'تعديل «' + p.name + '»', small: isNew ? '' : `التركيبة دلوقتي إصدار ${p.formula_version} — لو غيّرت الكميات هتبقى إصدار ${Number(p.formula_version) + 1}، والباتشات القديمة مش هتتأثر`, wide: true,
     body: `<label>اسم المنتج<input id="pfName" maxlength="120" value="${esc(p ? p.name : '')}" placeholder="مثلًا: معجون أكريليك أبيض"></label>
       <div class="tools" style="align-items:flex-end;flex-wrap:wrap;margin-top:12px"><h3 style="margin:0">التركيبة</h3>
-        <label>الكميات بالكيلو لكل<select id="pfBasis"><option value="1000">1 طن (1000 كيلو)</option><option value="100">100 كيلو</option></select></label></div>
+        <label>الكميات بالكيلو لكل<select id="pfBasis"><option value="1000">1 طن (1000 كيلو)</option><option value="100">100 كيلو</option></select></label>
+        <label>🏬 سحب الخامات والتعبئة من<select id="pfStore">${storeOptions(p && p.store || 'factory')}</select></label></div>
       <datalist id="pfMaterials">${materials.map(x => `<option value="${esc(x.name)}"></option>`).join('')}</datalist>
       <div class="table-wrap"><table class="lines-edit"><thead><tr><th>#</th><th class="col-mat">الخامة</th><th class="col-qty" id="pfQtyHead">كجم لكل طن</th><th class="col-pct num">النسبة</th><th>ملاحظات (مثلًا: الصالة عدّلت كام)</th><th class="col-x"></th></tr></thead><tbody id="pfLines"></tbody></table></div>
       <button type="button" class="secondary small" id="pfAdd" style="margin-top:8px">+ خامة</button>
@@ -137,7 +138,7 @@ function productForm(p) {
     if (problem) return showError(err, problem);
     await busy(btn, async () => {
       const r = await submitOp({ op: 'formula_save', product_id: p ? String(p.id) : null, name, notes: p ? p.notes || null : null,
-        active: isNew ? 'true' : String($('#pfActive', b).checked), lines: rows.map(({ raw, ...r }) => r), basis: String(B), label: `🧪 ${isNew ? 'منتج جديد' : 'تعديل تركيبة'} — ${name}` });
+        active: isNew ? 'true' : String($('#pfActive', b).checked), lines: rows.map(({ raw, ...r }) => r), basis: String(B), store: $('#pfStore', b).value, label: `🧪 ${isNew ? 'منتج جديد' : 'تعديل تركيبة'} — ${name}` });
       if (r.state === 'failed') return showError(err, r.error);
       m.close(); afterSubmit(r, '✅ اتحفظت التركيبة');
     });

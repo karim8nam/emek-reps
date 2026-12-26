@@ -183,7 +183,7 @@ function containerDefault(containers, prodPk, productId, type, weight) {
   return null;
 }
 // جدول العبوات: النوع + الوزن + العدد + الشكارة اللي هتتسحب + الكيس الداخلي وعدده — والإجمالي بالجرام
-function packagesEditor(box, initial, onChange, prodPk, productId) {
+function packagesEditor(box, initial, onChange, prodPk, productId, storeOf = () => 'factory') {   // storeOf: مخزن الباتش (الرصيد بيظهر جنب الشكارة)
   const conts = stContainers(), inners = stInners();
   box.innerHTML = `<datalist id="pkTypes">${PACKAGE_TYPES.map(t => `<option value="${t}"></option>`).join('')}</datalist>
     <datalist id="pkWeights">${PACKAGE_WEIGHTS.map(w => `<option value="${w}"></option>`).join('')}</datalist>
@@ -197,7 +197,7 @@ function packagesEditor(box, initial, onChange, prodPk, productId) {
     const list = ok ? containerChoices(conts, productId, type, w) : [], others = ok ? containerOthers(conts, productId, type, w) : [];
     let sel = tr.dataset.cman === '1' && [...list, ...others].some(c => Number(c.id) === Number(s.value || tr.dataset.cid)) ? Number(s.value || tr.dataset.cid) : null;
     if (!sel) { tr.dataset.cman = ''; sel = ok ? containerDefault(conts, prodPk, productId, type, w) : null; }
-    const opt = c => `<option value="${c.id}"${Number(c.id) === sel ? ' selected' : ''}>${esc(c.name)} — في المصنع ${esc(qtyText(c.qty))}</option>`;
+    const opt = c => `<option value="${c.id}"${Number(c.id) === sel ? ' selected' : ''}>${esc(c.name)} — الرصيد ${esc(qtyText(qtyIn(c, storeOf())))}</option>`;
     s.innerHTML = `<option value="">${!ok ? '—' : list.length || others.length ? '— اختار الشكارة —' : 'مفيش شكارة متسجلة للعبوة دي'}</option>`
       + list.map(opt).join('') + (others.length ? `<optgroup label="عبوات منتجات أخرى">${others.map(opt).join('')}</optgroup>` : '');
   };
@@ -256,7 +256,7 @@ function packagesEditor(box, initial, onChange, prodPk, productId) {
   $('[data-pk-add]', box).addEventListener('click', () => { $('[data-f=type]', add()).focus(); });
   (initial && initial.length ? initial : [{}]).forEach(v => add(v));
   attachPackFill($('[data-pk-fill]', box), tbody, onChange);   // (0.47.0) الطن ← عدد العبوات (pack-fill.js)
-  return { read };
+  return { read, refresh: () => $$('tr', tbody).forEach(fillCont) };
 }
 const pkForEditor = list => (list || []).map(x => ({ type: x.type, weight: qtyText(x.weight).replace(/,/g, ''), count: String(x.count), inner_id: x.inner_id || null, inner_count: x.inner_count, container_id: x.container_id || null }));
 const pkText = rows => rows.map(r => { const c = stContainers().find(x => Number(x.id) === Number(r.container_id)), i = stInners().find(x => Number(x.id) === Number(r.inner_id));
@@ -277,7 +277,8 @@ function batchForm(p, prefill = {}) {
         <label>الكود<input id="boCode" maxlength="60" list="boCodes" dir="auto" value="${esc(prefill.code || '')}" placeholder="كود العميل أو اللون"></label>
         <label>العميل / الطلبية<input id="boCustomer" maxlength="120" value="${esc(prefill.customer || '')}"${order ? ' disabled' : ''}></label>
         <label>الحصوة<select id="boPebble"${prefill.lockPebble ? ' disabled title="زي الطلب"' : ''}>${pebbleOptions(prefill.pebble || null)}</select></label>
-        <label>ملاحظات للصالة (اختياري)<input id="boNote" maxlength="300" value="${esc(prefill.note || '')}"></label>
+        <label>🏬 سحب الخامات والتعبئة من<select id="boStore">${storeOptions(prefill.store || p.store || 'factory')}</select></label>
+        <label class="full">ملاحظات للصالة (اختياري)<input id="boNote" maxlength="300" value="${esc(prefill.note || '')}"></label>
       </div>
       <div id="boCodeHint"></div>
       <label class="check"><input type="checkbox" id="boNoFormula"> من غير تركيبة (رواكد + بنود بالإيد بس)</label>
@@ -391,8 +392,8 @@ function batchForm(p, prefill = {}) {
     $('#boQtyAutoVal', b).textContent = c.f != null && c.f > 0n ? kgText(scaledToString(c.f, 3)) : '—';
     if (c.bad) { $('#boPreview', b).innerHTML = `<div class="empty">${esc(c.bad)}</div>`; return; }
     const rows = c.nf ? [] : splitBatch(p.lines, c.f);
-    const stockOf = name => { const x = st.materials.find(mm => mm.name.toLowerCase() === String(name).toLowerCase()); return x ? Number(x.qty) : null; };
-    const shortCls = (name, kg) => { const s = stockOf(name); return s != null && s < Number(kg) ? ` <span class="badge st-rejected" title="في مخزن المصنع ${qtyText(s)} كجم">ناقص في المصنع</span>` : ''; };
+    const stockOf = name => { const x = st.materials.find(mm => mm.name.toLowerCase() === String(name).toLowerCase()); return x ? qtyIn(x, $('#boStore', b).value) : null; };
+    const shortCls = (name, kg) => { const s = stockOf(name); return s != null && s < Number(kg) ? ` <span class="badge st-rejected" title="في ${esc(storeName($('#boStore', b).value))} ${qtyText(s)} كجم">ناقص في المخزن</span>` : ''; };
     $('#boPreview', b).innerHTML = `<table><thead><tr><th>#</th><th>الخامة</th><th class="num">النسبة</th><th class="num">الكمية (كجم)</th><th>ملاحظات</th></tr></thead><tbody>
       ${rows.map(r => `<tr><td>${r.line_no}</td><td>${esc(r.material)}${shortCls(r.material, r.kg)}</td><td class="num">${esc(pct(r.qty_per_ton))}</td><td class="num"><b>${esc(qtyText(r.kg))}</b></td><td class="muted">${esc(r.note || '')}</td></tr>`).join('')}
       ${c.E.rows.map(r => `<tr><td>+</td><td>${esc(r.material)}${shortCls(r.material, r.qty_kg)}</td><td class="num">—</td><td class="num"><b>${esc(qtyText(r.qty_kg))}</b></td><td class="muted">بند زيادة${r.note ? ' — ' + esc(r.note) : ''}</td></tr>`).join('')}
@@ -417,7 +418,8 @@ function batchForm(p, prefill = {}) {
     },
   });
   $('#boCode', b).addEventListener('input', debounce(near.refresh, 250));
-  pk = packagesEditor($('#boPk', b), prefill.packages, paint, prodPk, p.id);
+  pk = packagesEditor($('#boPk', b), prefill.packages, paint, prodPk, p.id, () => $('#boStore', b).value);
+  $('#boStore', b).addEventListener('change', () => { pk.refresh(); paint(); });
   if (prefill.quantity_kg && !(prefill.packages && prefill.packages.length)) { $('#boUnit', b).value = 'kg'; $('#boQty', b).value = String(Number(prefill.quantity_kg)); }
   $('#boQty', b).addEventListener('input', paint);
   $('#boUnit', b).addEventListener('change', paint);
@@ -435,12 +437,13 @@ function batchForm(p, prefill = {}) {
     if (!await confirmBox(continues ? 'إصدار أمر تصنيع كمالة' : 'إصدار أمر تصنيع',
       `<b>${esc(p.name)}</b>${code ? ` — كود <b>${esc(code)}</b>` : ''} — حصوة <b>${esc(pebble || 'بدون')}</b>${continues ? `<div class="notice">🔁 كمالة على باتش ${esc(continues.number)}</div>` : ''}
        ${c.fromPk ? `<div class="muted" style="margin-top:6px">${pkText(c.pkg.rows)}</div>` : ''}${c.L.total || c.E.total || c.nf ? `<div class="muted" style="margin-top:6px">${esc(parts)}</div>` : ''}
+       ${storesOf().length > 1 ? `<div class="muted" style="margin-top:6px">🏬 السحب من <b>${esc(storeName($('#boStore', b).value))}</b></div>` : ''}
        <div class="summary"><span>الكمية</span><strong>${esc(kgText(kg))}</strong></div>`, { ok: 'إصدار' })) return;
     await busy(btn, async () => {
       const batch = {
         product_id: p.id, formula_kg: c.nf ? null : scaledToString(c.f, 3), no_formula: c.nf,
         leftovers: c.L.rows.map(r => ({ leftover_id: r.leftover_id, kg: r.kg })), lines: c.E.rows,
-        packages: c.fromPk ? c.pkg.rows : null, code: code || null, note: $('#boNote', b).value.trim() || null, pebble,
+        packages: c.fromPk ? c.pkg.rows : null, code: code || null, note: $('#boNote', b).value.trim() || null, pebble, store: $('#boStore', b).value,
         customer: order ? null : ($('#boCustomer', b).value.trim() || null), continues_batch_id: continues ? continues.id : null,
         ...(order ? { order_id: order.id, order_line_no: order.line_no } : {}),
       };
@@ -468,6 +471,7 @@ function batchSheetHtml(b) {
     <div class="sheet-head">
       <div><div class="sheet-title">بيان تصنيع</div><div class="sheet-sub">${esc(b.product_name + pebbleTag(b.pebble))}</div>
         ${b.continues_number ? `<div class="sheet-tag">🔁 كمالة على باتش ${esc(b.continues_number)} (${esc(fmtDate(b.continues_at))})</div>` : ''}
+        ${b.store && b.store !== 'factory' ? `<div class="sheet-tag">🏬 السحب من: ${esc(b.store_name || storeName(b.store))}</div>` : ''}
         ${b.no_formula ? '<div class="sheet-tag">من غير تركيبة (رواكد + بنود)</div>' : used.length ? `<div class="sheet-tag">♻️ فيه رواكد ${esc(qtyText(scaledToString(used.reduce((s, l) => s + gramsOf(l.kg), 0n), 3)))} كجم</div>` : ''}
         ${last ? `<div class="sheet-tag sheet-tag-warn">✏️ معدّل — تعديل رقم ${esc(last.rev_no)}: ${esc(last.reason)}</div>` : ''}</div>
       <div class="sheet-no"><small>رقم الباتش</small><b>${esc(b.number)}</b>${b.code ? `<small>الكود</small><b class="sheet-code">${esc(b.code)}</b>` : ''}</div>
@@ -510,10 +514,11 @@ function showBatch(id) {
   const pendingHere = waitingOps().filter(w => w.payload && String(w.payload.batch_id || '') === String(b.id));
   const m = openModal({
     title: 'باتش ' + b.number + (b.code ? ' — ' + b.code : ''), small: b.product_name, wide: true,
-    body: `<div class="tools" style="margin-bottom:14px">${batchBadge(b.status)}${open ? approvalBadge(b) + startedBadge(b) : ''}
+    body: `<div class="tools" style="margin-bottom:14px">${batchBadge(b.status)}${open ? approvalBadge(b) + startedBadge(b) : ''}${storesOf().length > 1 && !b.opening ? ` <span class="badge" title="الخامات والتعبئة">🏬 ${esc(b.store_name || storeName(b.store))}</span>` : ''}
         <button type="button" class="primary" data-act="print">🖨️ طباعة</button>
         ${b.status !== 'cancelled' && productOf(b.product_id) && productOf(b.product_id).active ? '<button type="button" class="secondary" data-act="continue">🔁 أمر تصنيع كمالة</button>' : ''}
         ${open && !b.opening ? '<button type="button" class="secondary" data-act="revise">✏️ تعديل (الصالة عدّلت)</button>' : ''}
+        ${open && !b.opening && storesOf().length > 1 ? '<button type="button" class="secondary" data-act="store">🏬 غيّر المخزن</button>' : ''}
         ${open && !b.approval_status ? '<button type="button" class="secondary" data-act="to-finance">📤 ابعته للمالية توافق</button>' : ''}
         ${b.status === 'done' && !b.opening && b.made_leftover_kg == null ? '<button type="button" class="secondary" data-act="leftover">♻️ سجّل رواكد</button>' : ''}
         ${b.status === 'done' && !b.opening && (b.pack_lines || []).length ? '<button type="button" class="secondary" data-act="packs">📦 تسوية عدد العبوات</button>' : ''}
@@ -533,7 +538,8 @@ function showBatch(id) {
     const btn = e.target.closest('[data-act]'); if (!btn) return;
     const act = btn.dataset.act;
     if (act === 'print') return printHtml(batchSheetHtml(b));
-    if (act === 'continue') { m.close(); return batchForm(productOf(b.product_id), { code: b.code, customer: b.customer, pebble: b.pebble || null, packages: pkForEditor(b.packages), continues: b }); }
+    if (act === 'continue') { m.close(); return batchForm(productOf(b.product_id), { code: b.code, customer: b.customer, pebble: b.pebble || null, packages: pkForEditor(b.packages), continues: b, store: b.store }); }
+    if (act === 'store') { m.close(); return batchStoreForm(b); }
     if (act === 'revise') { m.close(); return reviseBatchForm(b); }
     let payload = null, done = '';
     if (act === 'packs') {
@@ -570,7 +576,7 @@ function packAdjustBox(b) {
       title: '📦 تسوية عدد العبوات — باتش ' + b.number, small: `${b.product_name}${b.code ? ' — ' + b.code : ''} — ${kgText(b.quantity_kg)}`, wide: true, onClose: () => resolve(res),
       body: `${packActualHtml(b.pack_lines || [])}
         <div class="form"><label>سبب الفرق<input id="paNote" maxlength="200" placeholder="زي: شكاير قطعت / عدّ المخزن / الخلطة طلعت أكتر"></label></div>
-        <div class="notice">العجز: تكلفة الكيلو بتزيد (الخامات اتصرفت). علّم «رجعت مخزن المصنع» لو العبوات الفاضية سليمة ورجعت. الزيادة: عبوات جاهزة للبيع، وعبواتها بتتسحب من مخزن المصنع.</div>
+        <div class="notice">العجز: تكلفة الكيلو بتزيد (الخامات اتصرفت). علّم «رجعت المخزن» لو العبوات الفاضية سليمة ورجعت. الزيادة: عبوات جاهزة للبيع، وعبواتها بتتسحب من ${esc(b.store_name || storeName(b.store))}.</div>
         <div class="form-error hidden" id="paErr"></div>
         <div class="modal-actions"><button type="button" class="primary" id="paOk">📦 سجّل التسوية</button><button type="button" class="secondary" id="paBack">رجوع</button></div>`,
     });
@@ -596,7 +602,7 @@ function leftoverBox(b, isDone, pkgs = null) {
           <h3>♻️ الرواكد</h3>` : ''}<div class="form">
           <label>${isDone ? 'فيه زيادة (رواكد)؟ كام كيلو — فاضي لو مفيش' : 'كمية الزيادة (رواكد) بالكيلو'}<input id="lbKg" inputmode="decimal" dir="ltr" placeholder="${isDone ? 'مفيش' : ''}"></label>
           <label>ملاحظة (اختياري)<input id="lbNote" maxlength="200" placeholder="زي: فضلة الخلاط"></label></div>
-        <div class="notice">الرواكد بتدخل مخزن المصنع بلون الباتش ده، وتقدر تستخدمها في أي باتش جديد. ${isDone ? 'الخامات والعبوات بتتسحب من مخزن المصنع لما الإدارة تسجّل «تم التنفيذ».' : 'بتتسجل مرة واحدة للباتش.'}</div>
+        <div class="notice">الرواكد بتدخل مخزن المصنع بلون الباتش ده، وتقدر تستخدمها في أي باتش جديد. ${isDone ? `الخامات والعبوات بتتسحب من <b>${esc(b.store_name || storeName(b.store))}</b> لما الإدارة تسجّل «تم التنفيذ».` : 'بتتسجل مرة واحدة للباتش.'}</div>
         <div class="form-error hidden" id="lbErr"></div>
         <div class="modal-actions"><button type="button" class="${isDone ? 'good' : 'primary'}" id="lbOk">${isDone ? '✅ تم التنفيذ' : '♻️ سجّل الرواكد'}</button><button type="button" class="secondary" id="lbBack">رجوع</button></div>`,
     });
@@ -614,6 +620,24 @@ function leftoverBox(b, isDone, pkgs = null) {
     });
     if (lines.length) { m.el.addEventListener('input', () => packActualRead(m.el)); m.el.addEventListener('change', () => packActualRead(m.el)); }
   });
+}
+
+// (sql/071) تغيير مخزن باتش لسه بيتعمل
+function batchStoreForm(bt) {
+  const m = openModal({
+    title: '🏬 مخزن الباتش ' + bt.number, small: bt.product_name,
+    body: `<label>سحب الخامات والتعبئة من<select id="bsStore">${storeOptions(bt.store)}</select></label>
+      <div class="notice">التغيير للباتش ده بس — مخزن التركيبة نفسها من «🧪 التركيبات».</div>
+      <div class="form-error hidden" id="bsErr"></div>
+      <div class="modal-actions"><button type="button" class="primary" id="bsOk">حفظ</button><button type="button" class="secondary" id="bsBack">رجوع</button></div>`,
+  });
+  $('#bsBack', m.el).addEventListener('click', () => m.close());
+  $('#bsOk', m.el).addEventListener('click', e => busy(e.currentTarget, async () => {
+    const k = $('#bsStore', m.el).value;
+    const r = await submitOp({ op: 'batch_store', batch_id: String(bt.id), store: k, label: `🏬 باتش ${bt.number} — السحب من ${storeName(k)}` });
+    if (r.state === 'failed') return showError($('#bsErr', m.el), r.error);
+    m.close(); afterSubmit(r, '✅ اتغيّر مخزن الباتش');
+  }));
 }
 
 // تعديل الصالة: كل الخامات والكميات الفعلية + العبوات + السبب ← نسخة جديدة في الإدارة (الأصل محفوظ)
@@ -657,7 +681,7 @@ function reviseBatchForm(bt) {
   };
   (bt.lines || []).forEach(l => add(l));
   recalc();
-  const pk = packagesEditor($('#rvPk', b), pkForEditor(bt.packages), () => {}, prodPk, bt.product_id);
+  const pk = packagesEditor($('#rvPk', b), pkForEditor(bt.packages), () => {}, prodPk, bt.product_id, () => bt.store || 'factory');
   tbody.addEventListener('input', recalc);
   tbody.addEventListener('click', e => { if (e.target.closest('[data-del]') && $$('tr', tbody).length > 1) { e.target.closest('tr').remove(); recalc(); } });
   $('#rvAdd', b).addEventListener('click', () => { $('[data-f=material]', add()).focus(); recalc(); });

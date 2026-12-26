@@ -22,7 +22,7 @@ function packActualHtml(lines) {
   return `<div class="table-wrap"><table class="lines-edit"><thead><tr><th>العبوة</th><th class="col-qty num">العدد المسجّل</th><th class="col-qty">العدد الفعلي</th><th class="col-qty num">الفرق</th><th>العبوات الفاضية (العجز)</th></tr></thead><tbody>
     ${lines.map(l => `<tr data-pl="${esc(String(l.line_no))}" data-cur="${esc(String(l.count))}"><td>${esc(l.package_type)} ${esc(qtyText(l.unit_weight_kg))} كجم</td><td class="num">${esc(qtyText(l.count))}</td>
       <td><input data-f="actual" inputmode="numeric" dir="ltr" value="${esc(String(l.count))}"></td><td class="num" data-f="diff">—</td>
-      <td><label class="check hidden" data-f="backw"><input type="checkbox" data-f="back"> رجعت مخزن المصنع</label></td></tr>`).join('')}</tbody></table></div>`;
+      <td><label class="check hidden" data-f="backw"><input type="checkbox" data-f="back"> رجعت المخزن</label></td></tr>`).join('')}</tbody></table></div>`;
 }
 // بيرسم الفرق، وبيرجّع {rows: [{line_no, actual, back}] (اللي اتغيّر بس), bad}
 function packActualRead(box) {
