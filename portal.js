@@ -38,6 +38,20 @@
     catch (_) { throw new Error('الموبايل مش قادر يحفظ الطلب (المساحة مليانة؟) — جرّب من غير صورة'); }
   }
   const dropOut = uid => saveOutbox(outbox().filter(x => x.uid !== uid));
+  // (sql/070) «تشغيل فعلي» في المصنع ← كل اللي قبله بيتمسح من الموبايل: اللي مستني يتبعت، والطلب اللي بيتكتب، وأي شيت مفتوح.
+  // (بيانات المندوب نفسها بتتبدّل بالجديدة من المصنع: المنتجات والأسعار بس)
+  const LIVE_MSG = 'المصنع بدأ التشغيل الفعلي والبيانات القديمة اتمسحت — اكتبه من جديد';
+  const ts = v => v ? Date.parse(v) : 0;
+  const wiped = new Set();
+  function wipeOld(live) {
+    if (!live || ts(readJson('live', null)) === ts(live)) return false;
+    const old = x => { const p = x.payload || {}; return 'live' in p ? ts(p.live) !== ts(live) : ts(p.phone_at || x.created_at) < ts(live); };
+    const list = outbox(), gone = list.filter(old);
+    try { saveOutbox(list.filter(x => !old(x))); localStorage.setItem(key('live'), JSON.stringify(live)); } catch (_) { return false; }
+    gone.forEach(x => wiped.add(x.uid));
+    orderDraft = null; tab = 'home'; $('#sheetRoot').innerHTML = '';
+    return true;
+  }
 
   function toast(msg, kind = '') {
     const t = $('#toast'); t.textContent = msg; t.className = 'toast ' + kind;
@@ -212,9 +226,11 @@
   async function loadState(quiet) {
     try {
       const d = await rpc('portal_my_state');
+      const had = !!data, fresh = wipeOld(d.live_at);
       data = d;
       try { localStorage.setItem(key('state'), JSON.stringify(d)); } catch (_) {}
       setOnline(true);
+      if (fresh && had) { render(); toast('🧹 المصنع بدأ التشغيل الفعلي — البيانات القديمة اتمسحت', 'good'); return; }
     } catch (e) {
       if (e.network) setOnline(false);
       else if (e.auth) { await signOutHere(); return showLogin(/متوقف/.test(e.message) ? e.message : 'انتهت الجلسة — ادخل تاني'); }
@@ -245,11 +261,11 @@
   // ---------- الإرسال: كل حاجة بتتحفظ على الموبايل الأول، وبعدين بتتبعت (ولو النت قاطع بتستنى)
   // بيرجّع: 'sent' اتبعت / 'waiting' مستني النت على الموبايل / { error } المصنع رفضه (بيتشال من الموبايل عشان يتصلح ويتبعت تاني)
   async function queue(kind, payload) {
-    const it = { uid: uuid(), kind, payload: { ...payload, phone_at: new Date().toISOString() }, created_at: new Date().toISOString(), state: 'waiting' };
+    const it = { uid: uuid(), kind, payload: { ...payload, phone_at: new Date().toISOString(), ...(data && 'live_at' in data ? { live: data.live_at } : {}) }, created_at: new Date().toISOString(), state: 'waiting' };
     saveOutbox(outbox().concat(it));
     await sendOutbox();
     const now = outbox().find(x => x.uid === it.uid);
-    if (!now) return 'sent';
+    if (!now) return wiped.has(it.uid) ? { error: LIVE_MSG } : 'sent';
     if (now.state === 'failed') { dropOut(it.uid); return { error: now.error }; }
     return 'waiting';
   }
