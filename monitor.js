@@ -80,6 +80,7 @@ function showLogin(msg) {
   if (msg) showError($('#loginError'), msg);
 }
 async function leave(msg) {
+  await Promise.race([ringOff().catch(() => {}), new Promise(r => setTimeout(r, 4000))]);
   await sb.auth.signOut({ scope: 'local' }).catch(() => {});
   forgetCopy(); F.user = null; F.data = null; F.pin = null; Object.assign(F.log, { rows: [], loaded: false, last: 0 }); $('#page').replaceChildren();
   showLogin(msg);
@@ -147,7 +148,8 @@ async function startApp(fresh) {
   if (F.mustUnlock && pinOn()) lockPage();
   clearInterval(F.lockTimer); F.lockTimer = setInterval(checkIdle, 15000);
   F.data = readJson('state', null); F.log.rows = readJson('log', []);
-  render(); loadPin();
+  if (location.hash === '#ok') { F.tab = 'ok'; history.replaceState(null, '', location.pathname); }      // (جاي من الإشعار)
+  render(); loadPin(); loadRing();
   await loadState();
 }
 const S = () => (F.data && F.data.state && !F.data.state.error ? F.data.state : null);
@@ -159,8 +161,9 @@ async function loadState(quiet) {
     else if (e.auth) return leave(/متوقف/.test(e.message) ? e.message : 'انتهت الجلسة — ادخل تاني');
     else if (!quiet) toast(e.message, 'bad');
   }
+  if (F.online && (!Ring.ready || !Ring.key || (Ring.on && !Ring.confirmed))) loadRing();
   clearInterval(F.timer);
-  const waiting = ((F.data && F.data.inbox) || []).some(i => !i.delivered && !i.error);
+  const waiting = ((F.data && F.data.inbox) || []).some(i => !i.delivered && !i.error) || (Ring.on && !Ring.confirmed);
   F.timer = setInterval(() => { if (document.visibilityState === 'visible' && F.user) loadState(true); }, waiting ? 15000 : 60000);
   // (السجل مفتوح: الجديد بيظهر لوحده، من غير ما اللي بيتقرا أو بيتكتب يتحرّك)
   if (F.tab === 'log') { paintHeader(); if (F.online && F.log.loaded && F.data.last_event > F.log.last) { if (window.scrollY < 200) loadLog(); else $('#logNew')?.classList.remove('hidden'); } }
@@ -200,6 +203,61 @@ function render() {
 }
 $('#nav').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (b) go(b.dataset.tab); });
 function go(tab) { F.tab = tab; render(); window.scrollTo(0, 0); }
+
+// ---------- 🔔 الرنة (sql/079): الموبايل بيرن لما ييجي طلب موافقة، حتى والصفحة مقفولة (سيرفر المصنع هو اللي بيبعت)
+const Ring = { key: null, on: false, confirmed: false, ready: false, sub: null };
+const isIphone = /iphone|ipad|ipod/i.test(navigator.userAgent);
+const canRing = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const un64 = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+const to64 = b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const subInfo = s => ({ endpoint: s.endpoint, p256dh: to64(s.getKey('p256dh')), auth: to64(s.getKey('auth')) });
+async function subscribe(reg) {
+  const old = await reg.pushManager.getSubscription(), k = old && old.options && old.options.applicationServerKey;
+  if (old && (!k || to64(k) === Ring.key)) return old;
+  if (old) await old.unsubscribe().catch(() => {});                       // (السيرفر عمل مفتاح جديد)
+  return reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: un64(Ring.key) });
+}
+const setRing = r => { Object.assign(Ring, { key: r.key, on: r.on, confirmed: r.confirmed, ready: true }); $$('[data-ring]').forEach(b => { b.innerHTML = ringHtml(b.dataset.ring); }); };
+// (لو شغالة: بتتأكد إن الموبايل لسه متسجّل عند السيرفر، ولو اتشال بيتسجّل تاني)
+async function loadRing() {
+  try {
+    const reg = canRing() && await navigator.serviceWorker.getRegistration();
+    let r = await rpc('fin_link_push', {});
+    Ring.key = r.key;
+    if (reg && r.key && Notification.permission === 'granted' && await reg.pushManager.getSubscription()) { Ring.sub = await subscribe(reg); r = await rpc('fin_link_push', { p_sub: subInfo(Ring.sub) }); }
+    setRing(r);
+  } catch (_) {}
+}
+function ringHtml(where) {
+  if (!Ring.ready || (where === 'ok' && Ring.on && Ring.confirmed)) return '';
+  const note = (t, b = '', c = '') => `<div class="notice ${c}" style="display:flex;justify-content:space-between;align-items:center;gap:10px"><span>${t}</span>${b}</div>`;
+  if (Ring.on) return Ring.confirmed ? note('🔔 الرنة شغالة على الموبايل ده', '<button type="button" class="secondary small" data-ringoff>إيقاف</button>', 'good')
+    : note('⏳ استنى رنة تجربة خلال دقيقة أو اتنين (سيرفر المصنع لازم يكون شغال)', '<button type="button" class="secondary small" data-ringoff>إيقاف</button>');
+  if (!canRing()) return note(isIphone ? '🔔 عشان الآيفون يرن: دوس «مشاركة» ← «إضافة للشاشة الرئيسية»، وافتح الصفحة من الأيقونة الجديدة وارجع هنا' : '🔕 المتصفح ده مبيدعمش الرنة — افتح الصفحة من كروم');
+  if (!Ring.key) return note('🔕 الرنة لسه مش جاهزة — جهاز سيرفر المصنع لازم يتحدّث لآخر نسخة ويتصل بالنت');
+  if (Notification.permission === 'denied') return note('🔕 الإشعارات مقفولة للصفحة دي على الموبايل — افتحها من إعدادات المتصفح (إعدادات المواقع ← الإشعارات) وارجع هنا', '', 'warn');
+  return note('🔔 خلّي الموبايل يرن لما ييجي طلب موافقة، حتى والصفحة مقفولة', '<button type="button" class="primary small" data-ringon>شغّل الرنة</button>');
+}
+document.addEventListener('click', e => {
+  const on = e.target.closest('[data-ringon]'), off = e.target.closest('[data-ringoff]');
+  if (on) busy(on, async () => {
+    try {
+      const p = await Notification.requestPermission();
+      if (p !== 'granted') { setRing(Ring); return toast('لازم توافق على الإشعارات عشان الموبايل يرن', 'bad'); }
+      await navigator.serviceWorker.register('sw.js');
+      Ring.sub = await subscribe(await navigator.serviceWorker.ready);
+      setRing(await rpc('fin_link_push', { p_sub: subInfo(Ring.sub) }));
+      toast('✅ اتسجّل الموبايل — استنى رنة التجربة', 'good');
+    } catch (ex) { toast(ex.network ? 'مفيش نت — جرّب تاني' : 'الرنة متفتحتش: ' + ex.message, 'bad'); }
+  });
+  if (off) busy(off, async () => { try { await ringOff(); toast('الرنة اتوقفت على الموبايل ده'); } catch (ex) { toast(ex.message, 'bad'); } });
+});
+async function ringOff() {
+  const reg = canRing() && await navigator.serviceWorker.getRegistration(), s = reg && await reg.pushManager.getSubscription();
+  if (s) { await s.unsubscribe().catch(() => {}); setRing(await rpc('fin_link_push', { p_off: s.endpoint })); }
+  else setRing({ ...Ring, on: false, confirmed: false });
+}
+if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', e => { if (e.data === 'open-ok' && F.user) { go('ok'); loadState(true); } });
 
 // ---------- 📊 النهارده
 const item = (title, side, sub, cls = '') => `<div class="mi ${cls}"><div class="mi-t"><div>${title}</div>${side ? `<div>${side}</div>` : ''}</div>${sub ? `<div class="mi-s">${sub}</div>` : ''}</div>`;
@@ -243,7 +301,7 @@ Tabs.ok = (el, st) => {
       : `<div class="decide"><button type="button" class="good" data-yes="${op}:${x.id}">✅ موافق</button><button type="button" class="danger" data-nope="${op}:${x.id}">⛔ رفض</button></div>`;
   };
   const ask = x => `<div class="mi-s">بعته ${join(x.by, x.at ? fmtDateTime(x.at) : '')}${x.ask ? `<br><b>${esc(x.ask)}</b>` : ''}</div>`;
-  el.innerHTML = `${errs.map(i => `<div class="notice bad" style="display:flex;justify-content:space-between;gap:10px;align-items:center"><span><b>${esc(i.label || '')}</b> — القرار متسجلش: ${esc(i.error)}</span><button type="button" class="secondary small" data-err="${esc(i.uid)}">تمام</button></div>`).join('')}
+  el.innerHTML = `<div data-ring="ok">${ringHtml('ok')}</div>${errs.map(i => `<div class="notice bad" style="display:flex;justify-content:space-between;gap:10px;align-items:center"><span><b>${esc(i.label || '')}</b> — القرار متسجلش: ${esc(i.error)}</span><button type="button" class="secondary small" data-err="${esc(i.uid)}">تمام</button></div>`).join('')}
     ${st.docs.map(d => `<div class="panel"><div class="mi-t"><h2>عرض سعر ${esc(d.number)}</h2><strong>${moneyHtml(d.total)}</strong></div><div><b>${esc(d.customer)}</b>${d.site ? ` — 📍 ${esc(d.site)}` : ''}</div>${ask(d)}
       ${d.lines.map(l => item(`${esc(l.description)}${l.code ? ` <span class="muted">كود ${esc(l.code)}</span>` : ''}${esc(pebbleTag(l.pebble))}`, moneyHtml(l.line_total), `${esc(lineQty(l))} × ${esc(money(l.unit_price))}`)).join('')}
       <div class="mi-s">${join(Number(d.discount) ? 'خصم ' + money(d.discount) : '', Number(d.transport) ? 'نقل ' + money(d.transport) : '', Number(d.vat) ? 'ضريبة ' + money(d.vat) : '', d.note, 'كتبه ' + d.created_by)}</div>${buttons('doc', d)}</div>`).join('')}
@@ -271,7 +329,7 @@ Tabs.ok = (el, st) => {
 // ---------- 🔔 الإشعارات
 Tabs.notifs = (el, st) => {
   const seen = Number(readJson('seen', 0));
-  el.innerHTML = `<div class="panel"><h2>الإشعارات</h2>${st.notifs.map(n => item(`<b>${esc(n.title)}</b>`, '', `${n.body ? esc(n.body) + '<br>' : ''}${esc(timeAgo(n.at))}`, n.id > seen ? 'unread' : '')).join('') || '<div class="empty">مفيش إشعارات لسه</div>'}</div>`;
+  el.innerHTML = `<div data-ring="all">${ringHtml('all')}</div><div class="panel"><h2>الإشعارات</h2>${st.notifs.map(n => item(`<b>${esc(n.title)}</b>`, '', `${n.body ? esc(n.body) + '<br>' : ''}${esc(timeAgo(n.at))}`, n.id > seen ? 'unread' : '')).join('') || '<div class="empty">مفيش إشعارات لسه</div>'}</div>`;
   if (st.notifs.length && !F.locked) { writeJson('seen', Math.max(seen, ...st.notifs.map(n => n.id))); setTimeout(paintHeader, 1500); }
 };
 
