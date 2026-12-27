@@ -169,7 +169,7 @@ const containerChoices = (containers, productId, type, weight) => containers.fil
 // (0.47.0 — sql/055) الخاصة بمنتجات تانية: بالإيد بس (منتج ملوش عبوة بيتعبّى في عبوة منتج تاني)
 const containerOthers = (containers, productId, type, weight) => containers.filter(c => c.active && normPk(c.package_type) === normPk(type)
   && (c.unit_weight_kg == null || Number(c.unit_weight_kg) === Number(weight)) && c.product_id && Number(c.product_id) !== Number(productId))
-  .sort((a, b) => String(a.name).localeCompare(String(b.name), 'ar'));
+  .sort((a, b) => arCmp(a.name, b.name));
 function containerDefault(containers, prodPk, productId, type, weight) {
   const t = normPk(type), w = Number(weight), pid = Number(productId);
   const act = containers.filter(c => c.active && normPk(c.package_type) === t);

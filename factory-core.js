@@ -203,7 +203,7 @@ async function startApp(fresh) {
   F.pin = readJson('pin', null); F.mustUnlock = !fresh; F.lastAct = Date.now();
   if (F.mustUnlock && pinOn()) lockPage();
   clearInterval(F.lockTimer); F.lockTimer = setInterval(checkIdle, 15000);
-  F.data = readJson('state', null);
+  F.data = sortState(readJson('state', null));
   render();
   loadPin();
   await loadState();
@@ -217,10 +217,16 @@ function scheduleRefresh() {
 }
 
 // ---------- البيانات من الإدارة
+// المنتجات والخامات والعبوات بالأبجدية (arCmp في util.js)
+function sortState(d) {
+  const s = d && d.state;
+  if (s) for (const k of ['products', 'materials', 'packaging']) if (Array.isArray(s[k])) s[k] = byName(s[k]);
+  return d;
+}
 async function loadState(quiet) {
   try {
     const d = await rpc('prod_link_state');
-    F.data = d; writeJson('state', d); setOnline(true);
+    F.data = sortState(d); writeJson('state', d); setOnline(true);
   } catch (e) {
     if (e.network) setOnline(false);
     else if (e.auth) { await signOutHere(); return showLogin(/متوقف/.test(e.message) ? e.message : 'انتهت الجلسة — ادخل تاني'); }

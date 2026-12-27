@@ -52,6 +52,13 @@ const PEBBLES = ['ناعم', 'خشن', 'نص مللي', '1 مللي', '1.5 مل�
 const pebbleOptions = sel => `<option value="">بدون</option>` + PEBBLES.map(p => `<option value="${p}"${p === sel ? ' selected' : ''}>${p}</option>`).join('');
 const pebbleTag = p => p ? ` — حصوة ${p}` : '';
 
+// ترتيب الأسامي أبجدي: الحروف المتشابهة ورا بعض (أ إ آ ا — ة ه — ى ي — ؤ و)، والأرقام بقيمتها (5 قبل 25)
+const arKey = s => String(s ?? '').normalize('NFC').replace(/[\u064B-\u0652\u0670\u0640]/g, '').replace(/[أإآٱ]/g, 'ا').replace(/ة/g, 'ه').replace(/[ىئ]/g, 'ي').replace(/ؤ/g, 'و').replace(/\s+/g, ' ').trim();
+const arCollator = new Intl.Collator('ar', { numeric: true });
+const arCmp = (a, b) => arCollator.compare(arKey(a), arKey(b)) || arCollator.compare(String(a ?? ''), String(b ?? ''));
+// (نسخة مترتبة — والمتساوي بيفضل بترتيبه)
+const byName = (rows, key = 'name') => [...rows].sort((a, b) => arCmp(a[key], b[key]));
+
 function fmtDateTime(t) {
   if (!t) return '';
   return new Date(t).toLocaleString('ar-EG', { timeZone: 'Africa/Cairo', dateStyle: 'medium', timeStyle: 'short' });

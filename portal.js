@@ -25,6 +25,11 @@
   const monthName = ym => { const [y, m] = String(ym).split('-').map(Number); return new Date(Date.UTC(y, m - 1, 15)).toLocaleDateString('ar-EG', { month: 'long', year: 'numeric', timeZone: 'UTC' }); };
   const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : ([1e7] + -1e3 + -4e3 + -8e3 + -1e11).replace(/[018]/g, c => (c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> c / 4).toString(16)));
   const toEmail = v => { const s = String(v || '').trim(); return s.includes('@') ? s : s.toLowerCase() + '@' + C.USERNAME_DOMAIN; };
+  // ترتيب الأسامي أبجدي: الحروف المتشابهة ورا بعض (أ إ آ ا — ة ه — ى ي — ؤ و)، والأرقام بقيمتها (5 قبل 25)
+  const arKey = s => String(s ?? '').normalize('NFC').replace(/[\u064B-\u0652\u0670\u0640]/g, '').replace(/[أإآٱ]/g, 'ا').replace(/ة/g, 'ه').replace(/[ىئ]/g, 'ي').replace(/ؤ/g, 'و').replace(/\s+/g, ' ').trim();
+  const arCollator = new Intl.Collator('ar', { numeric: true });
+  const arCmp = (a, b) => arCollator.compare(arKey(a), arKey(b)) || arCollator.compare(String(a ?? ''), String(b ?? ''));
+  const sortState = d => { const s = d && d.state; if (s) for (const k of ['products', 'customers']) if (Array.isArray(s[k])) s[k].sort((a, b) => arCmp(a.name, b.name)); return d; };
   const isNetwork = e => /Failed to fetch|NetworkError|Load failed|network|fetch failed|ERR_|timed? ?out/i.test(String((e && (e.message || e)) || ''));
 
   let user = null, data = null, tab = 'home', online = true, sending = false, refreshTimer = null, orderDraft = null;
@@ -213,7 +218,7 @@
     pinSt = readJson('pin', null); mustUnlock = !fresh; lastAct = Date.now();
     if (mustUnlock && pinOn()) lockPage();                                // (من اللي على الموبايل على طول — قبل ما البيانات تبان)
     clearInterval(lockTimer); lockTimer = setInterval(checkIdle, 15000);
-    data = readJson('state', null);
+    data = sortState(readJson('state', null));
     render();
     loadPin();
     await loadState();
@@ -227,7 +232,7 @@
     try {
       const d = await rpc('portal_my_state');
       const had = !!data, fresh = wipeOld(d.live_at);
-      data = d;
+      data = sortState(d);
       try { localStorage.setItem(key('state'), JSON.stringify(d)); } catch (_) {}
       setOnline(true);
       if (fresh && had) { render(); toast('🧹 المصنع بدأ التشغيل الفعلي — البيانات القديمة اتمسحت', 'good'); return; }
