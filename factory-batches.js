@@ -187,9 +187,11 @@ function packagesEditor(box, initial, onChange, prodPk, productId, storeOf = () 
   const conts = stContainers(), inners = stInners();
   box.innerHTML = `<datalist id="pkTypes">${PACKAGE_TYPES.map(t => `<option value="${t}"></option>`).join('')}</datalist>
     <datalist id="pkWeights">${PACKAGE_WEIGHTS.map(w => `<option value="${w}"></option>`).join('')}</datalist>
-    <div data-pk-fill></div>
+    <div class="chips" data-pk-quick style="margin-bottom:10px">${packQuickHtml(conts, prodPk, productId)}</div>
     <div class="table-wrap"><table class="lines-edit"><thead><tr><th>العبوة</th><th class="col-qty">الوزن (كجم)</th><th class="col-qty">العدد</th><th class="col-cont">الشكارة اللي هتتسحب</th>${inners.length ? '<th>الكيس الداخلي (وعدده لكل عبوة)</th>' : ''}<th class="col-total num">الإجمالي</th><th class="col-x"></th></tr></thead><tbody data-pk></tbody></table></div>
-    <button type="button" class="secondary small" data-pk-add style="margin-top:8px">+ عبوة</button>`;
+    <button type="button" class="secondary small" data-pk-add style="margin-top:8px">+ عبوة</button>
+    <div data-pk-fill style="margin-top:10px"></div>`;
+  if (!$('[data-pk-quick]', box).children.length) $('[data-pk-quick]', box).remove();
   const tbody = $('[data-pk]', box);
   const fillCont = tr => {
     const s = $('[data-f=cont]', tr), type = $('[data-f=type]', tr).value, w = normDigits($('[data-f=weight]', tr).value);
@@ -254,6 +256,18 @@ function packagesEditor(box, initial, onChange, prodPk, productId, storeOf = () 
     onChange && onChange();
   });
   $('[data-pk-add]', box).addEventListener('click', () => { $('[data-f=type]', add()).focus(); });
+  // (0.66.0) عبوات المنتج بدوسة: السطر بيتملى والمؤشر يروح على العدد
+  if ($('[data-pk-quick]', box)) $('[data-pk-quick]', box).addEventListener('click', e => {
+    const c = e.target.closest('[data-qt]'); if (!c) return;
+    const trs = $$('tr', tbody), val = (tr, f) => $(`[data-f=${f}]`, tr).value.trim();
+    let tr = trs.find(x => normPk(val(x, 'type')) === normPk(c.dataset.qt) && Number(normDigits(val(x, 'weight'))) === Number(c.dataset.qw));
+    if (!tr) {
+      tr = trs.find(x => !val(x, 'type') && !val(x, 'weight') && !val(x, 'count')) || add();
+      $('[data-f=type]', tr).value = c.dataset.qt; $('[data-f=weight]', tr).value = c.dataset.qw;
+      fromProduct(tr); fillCont(tr); onChange && onChange();
+    }
+    $('[data-f=count]', tr).focus(); $('[data-f=count]', tr).select();
+  });
   (initial && initial.length ? initial : [{}]).forEach(v => add(v));
   attachPackFill($('[data-pk-fill]', box), tbody, onChange);   // (0.47.0) الطن ← عدد العبوات (pack-fill.js)
   return { read, refresh: () => $$('tr', tbody).forEach(fillCont) };
@@ -281,6 +295,14 @@ function batchForm(p, prefill = {}) {
         <label class="full">ملاحظات للصالة (اختياري)<input id="boNote" maxlength="300" value="${esc(prefill.note || '')}"></label>
       </div>
       <div id="boCodeHint"></div>
+      <h3>📦 الكمية بعدد العبوات <span class="muted" style="font-size:13px;font-weight:normal">— اختار العبوة واكتب عددها، والكمية بتتحسب لوحدها</span></h3>
+      <div id="boPk"></div>
+      <h3 id="boQtyTitle">كمية التركيبة</h3>
+      <div id="boQtyAuto" class="summary hidden"><span id="boQtyAutoLabel">التركيبة = العبوات − الرواكد − البنود</span><strong id="boQtyAutoVal"></strong></div>
+      <div id="boQtyManual">
+        <div class="chips" id="boQuick" style="margin-bottom:10px">${[['0.5', '½ طن'], ['1', '1 طن'], ['2', '2 طن'], ['5', '5 طن']].map(([v, l]) => `<button type="button" class="chip" data-t="${v}">${l}</button>`).join('')}</div>
+        <div class="form"><label>أو من غير عبوات: اكتب الكمية بالطن أو الكيلو<span class="tools"><input id="boQty" inputmode="decimal" dir="ltr" style="flex:1"><select id="boUnit" style="width:110px"><option value="ton">طن</option><option value="kg">كيلو</option></select></span></label></div>
+      </div>
       <label class="check"><input type="checkbox" id="boNoFormula"> من غير تركيبة (رواكد + بنود بالإيد بس)</label>
       <h3>♻️ رواكد داخلة في الباتش <span class="muted" style="font-size:13px;font-weight:normal">— اختياري، أي لون، بالكيلو</span></h3>
       <div id="boLeftNear"></div>
@@ -290,14 +312,6 @@ function batchForm(p, prefill = {}) {
       <datalist id="boMaterials">${st.materials.map(x => `<option value="${esc(x.name)}"></option>`).join('')}</datalist>
       <div class="table-wrap"><table class="lines-edit"><thead><tr><th class="col-mat">الخامة</th><th class="col-qty">الكمية (كجم)</th><th>ملاحظات</th><th class="col-x"></th></tr></thead><tbody id="boExtras"></tbody></table></div>
       <button type="button" class="secondary small" id="boExtraAdd" style="margin-top:8px">+ بند</button>
-      <h3>العبوات <span class="muted" style="font-size:13px;font-weight:normal">— كمية الباتش بتتحسب منها</span></h3>
-      <div id="boPk"></div>
-      <h3 id="boQtyTitle">كمية التركيبة</h3>
-      <div id="boQtyAuto" class="summary hidden"><span id="boQtyAutoLabel">التركيبة = العبوات − الرواكد − البنود</span><strong id="boQtyAutoVal"></strong></div>
-      <div id="boQtyManual">
-        <div class="chips" id="boQuick" style="margin-bottom:10px">${[['0.5', '½ طن'], ['1', '1 طن'], ['2', '2 طن'], ['5', '5 طن']].map(([v, l]) => `<button type="button" class="chip" data-t="${v}">${l}</button>`).join('')}</div>
-        <div class="form"><label>لو مفيش عبوات: اكتب كمية التركيبة<span class="tools"><input id="boQty" inputmode="decimal" dir="ltr" style="flex:1"><select id="boUnit" style="width:110px"><option value="ton">طن</option><option value="kg">كيلو</option></select></span></label></div>
-      </div>
       <h3>الكميات المطلوبة</h3>
       <div class="table-wrap" id="boPreview"></div>
       <div class="notice">رقم الباتش بيتحدد في الإدارة لما الأمر يتسجل، ومبيتكررش. لو اتعمل غلط تقدر تلغيه بسبب، ورقمه بيفضل متسجل.</div>

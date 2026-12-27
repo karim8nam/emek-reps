@@ -38,7 +38,18 @@ function packActualRead(box) {
   return { rows, bad };
 }
 
-// box: مكان الأداة (فوق جدول العبوات)، tbody: سطور الجدول (data-f=weight / count)، onChange: إعادة الحساب
+// (0.66.0) عبوات المنتج كأزرار في أمر التصنيع: «📦 التعبئة» بتاعته ← الخاصة بيه ← العامة اللي ليها وزن (من غير تكرار، لحد 10)
+function packQuickHtml(containers, prodPk, productId) {
+  const out = [], key = (t, w) => String(t || '').trim().toLowerCase() + '|' + Number(w);
+  const put = (t, w) => { if (String(t || '').trim() && Number(w) > 0 && !out.some(x => key(x.t, x.w) === key(t, w))) out.push({ t: String(t).trim(), w: String(Number(w)) }); };
+  (prodPk || []).forEach(x => put(x.package_type, x.unit_weight_kg));
+  const act = (containers || []).filter(c => c.active && Number(c.unit_weight_kg) > 0);
+  act.filter(c => c.product_id && Number(c.product_id) === Number(productId)).forEach(c => put(c.package_type, c.unit_weight_kg));
+  act.filter(c => !c.product_id).sort((a, b) => arCmp(a.package_type, b.package_type) || Number(a.unit_weight_kg) - Number(b.unit_weight_kg)).forEach(c => put(c.package_type, c.unit_weight_kg));
+  return out.slice(0, 10).map(x => `<button type="button" class="chip" data-qt="${esc(x.t)}" data-qw="${esc(x.w)}">${esc(x.t)} ${esc(x.w)} كجم</button>`).join('');
+}
+
+// box: مكان الأداة (تحت جدول العبوات)، tbody: سطور الجدول (data-f=weight / count)، onChange: إعادة الحساب
 function attachPackFill(box, tbody, onChange) {
   box.innerHTML = `<div class="pack-fill"><label>📐 احسب عدد العبوات من الكمية<span class="tools"><input data-pf-ton inputmode="decimal" dir="ltr" placeholder="مثلًا 2" style="width:110px"><span class="muted">طن</span><button type="button" class="secondary small" data-pf-go>احسب</button></span></label><div data-pf-msg></div></div>`;
   const msg = $('[data-pf-msg]', box);
