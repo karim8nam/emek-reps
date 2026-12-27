@@ -1,0 +1,15 @@
+{
+  "name": "متابعة اميك",
+  "short_name": "متابعة اميك",
+  "id": "monitor",
+  "lang": "ar",
+  "dir": "rtl",
+  "start_url": "./monitor.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#FBF7F1",
+  "theme_color": "#C2185B",
+  "icons": [
+    { "src": "icon.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+  ]
+}

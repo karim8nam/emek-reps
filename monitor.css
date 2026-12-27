@@ -1,0 +1,32 @@
+/* متابعة اميك (موبايل المالية) — نفس ملفات شكل دفتر اميك، ودي الإضافات الصغيرة بس. */
+.conn-bar{font-size:12px;color:var(--muted);margin:-8px 0 12px}
+.conn-bar.bad{background:var(--warn-bg);color:var(--warn-ink);border:1px solid var(--line);border-radius:10px;padding:8px 12px;font-size:13px}
+.panel+.panel,.grid+.panel,.notice+.panel{margin-top:12px}
+/* سطر في قايمة: العنوان وجنبه المبلغ، وتحته التفاصيل */
+.mi{padding:10px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.mi:last-child{border-bottom:0}
+.mi-t{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.mi-t>:last-child:not(:first-child){flex:none}
+.mi-s{color:var(--muted);font-size:12px;margin-top:4px;line-height:1.6}
+.mi.unread{background:var(--notice-bg);margin-inline:-8px;padding-inline:8px;border-radius:8px}
+.mi details summary,.fold>summary{cursor:pointer}
+.mi details{margin-top:6px;font-size:12.5px}
+.mi details summary{color:var(--blue)}
+.mi details div{padding:4px 0;line-height:1.6}
+.day-head{font-weight:bold;margin:14px 0 2px;color:var(--th-ink)}
+.fold>summary{font-weight:bold;font-size:15px;display:flex;justify-content:space-between;gap:10px;align-items:center}
+.fold[open]>summary{margin-bottom:6px}
+.log-filters{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-bottom:10px}
+.log-filters input,.log-filters select{width:100%;min-width:0}
+.decide{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+@media(max-width:700px){
+  .grid.cards{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .cards .card{padding:12px}
+  .cards .card strong{font-size:17px}
+  .brand{flex-wrap:nowrap}
+  .brand h1{font-size:18px}
+  .log-filters{grid-template-columns:repeat(2,minmax(0,1fr))}
+  nav#nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  nav#nav button{justify-content:center;padding:10px 6px}
+  .decide button{flex:1}
+}
