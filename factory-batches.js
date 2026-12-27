@@ -12,18 +12,19 @@ const pendingOf = op => waitingOps().filter(w => w.payload && w.payload.op === o
 
 // ---------- 🏭 أوامر التصنيع: الطلبات المحتاجة تصنيع + أوامر التصنيع (آخر 30 يوم واللي بيتعمل)
 Tabs.orders = (el, params) => {
-  const st = S(), toMake = [...S().to_make].sort((a, b) => (Date.parse(b.approved_at) - Date.parse(a.approved_at)) || (Number(b.order_id) - Number(a.order_id)) || (Number(a.line_no) - Number(b.line_no))),   // (0.55.0) الطلب الأحدث فوق
+  const st = S(), toMake = [...S().to_make, ...(S().stock_to_make || [])].sort((a, b) => (Date.parse(b.approved_at) - Date.parse(a.approved_at)) || (b.stock === a.stock ? Number(b.order_id) - Number(a.order_id) : a.stock ? 1 : -1) || (Number(a.line_no) - Number(b.line_no))),   // (0.55.0) الطلب الأحدث فوق
     q = (params.q || '').trim().toLowerCase(), status = params.status || 'all';
-  const peb = (oid, ln) => (st.pebbles.find(x => Number(x.order_id) === Number(oid) && Number(x.line_no) === Number(ln)) || {}).pebble || null;
+  // (sql/076) طلب مخزن المصنع حصوته معاه (رقمه من مسلسل لوحده)
+  const peb = r => r.stock ? r.pebble || null : (st.pebbles.find(x => Number(x.order_id) === Number(r.order_id) && Number(x.line_no) === Number(r.line_no)) || {}).pebble || null;
   const list = st.batches.filter(b => (status === 'all' || b.status === status) && (!q || [b.number, b.code, b.product_name, b.customer].some(v => String(v || '').toLowerCase().includes(q))));
   const pend = pendingOf('batch_create');
   // (0.55.0) «💡 تصنيع مع بعض»: نفس المنتج والحصوة ونفس الكود أو كود قريب
-  const mk = toMake.map(r => ({ ...r, pebble: peb(r.order_id, r.line_no) })), together = mk.length > 1 ? togetherGroups(mk) : [];
+  const mk = toMake.map(r => ({ ...r, pebble: peb(r) })), together = mk.length > 1 ? togetherGroups(mk) : [];
   el.innerHTML = `${toMake.length ? `<div class="panel" style="margin-bottom:16px"><div class="panel-head"><h2>🏭 طلبات محتاجة تصنيع (${toMake.length})</h2></div>
-      <div class="notice">طلبات العملاء المعتمدة. «🏭 أمر تصنيع» بيعمل الباتش محجوز للطلب وعميله، ولما يتعلّم «تم التنفيذ» بيظهر للمبيعات في «جاهز للتسليم».</div>
+      <div class="notice">طلبات العملاء المعتمدة وطلبات مخزن المصنع. «🏭 أمر تصنيع» بيعمل الباتش للطلب، ولما يتعلّم «تم التنفيذ» بيظهر للمبيعات في «جاهز للتسليم» (وطلب المخزن بيبقى منتج تام لأي عميل).</div>
       ${togetherNoticeHtml(mk, together, kgText)}
       <div class="table-wrap"><table><thead><tr><th>الطلب</th><th>العميل</th><th>الصنف</th><th>المطلوب</th><th class="num">اتعمل له</th><th class="num">فاضل يتصنع</th><th></th></tr></thead><tbody>
-        ${toMake.map((r, i) => { const pb = peb(r.order_id, r.line_no); return `<tr><td class="nowrap"><b>${esc(r.order_number)}</b>${togetherBadge(together, i)}<div class="muted" style="font-size:12px">${esc(fmtDate(r.approved_at))}</div></td><td>${esc(r.customer_name)}</td>
+        ${toMake.map((r, i) => { const pb = peb(r); return `<tr><td class="nowrap"><b>${esc(r.order_number)}</b>${togetherBadge(together, i)}<div class="muted" style="font-size:12px">${esc(fmtDate(r.approved_at))}</div></td><td>${r.stock ? `<span class="badge">🏭 مخزن المصنع</span>${r.note ? `<div class="muted" style="font-size:12px">${esc(r.note)}</div>` : ''}` : esc(r.customer_name)}</td>
           <td>${esc(r.product_name)}${r.code || pb ? `<div class="muted" style="font-size:12px">${esc([r.code, pb ? 'حصوة ' + pb : ''].filter(Boolean).join(' — '))}</div>` : ''}</td><td class="nowrap">${esc(lineQtyText(r))}</td>
           <td class="num">${Number(r.made_kg) + Number(r.other_out_kg) ? esc(kgText(Number(r.made_kg) + Number(r.other_out_kg))) : '<span class="muted">—</span>'}</td>
           <td class="num"><b>${esc(kgText(r.left_kg))}</b></td><td class="nowrap"><button type="button" class="primary small" data-make="${i}">🏭 أمر تصنيع</button></td></tr>`; }).join('')}
@@ -47,8 +48,8 @@ Tabs.orders = (el, params) => {
       const r = toMake[+mk.dataset.make], p = productOf(r.product_id);
       if (!p) return showError(null, 'المنتج ده مش في التركيبات — حدّث الصفحة');
       if (!p.active) return showError(null, `المنتج «${p.name}» متوقف — شغّله من «🧪 التركيبات»`);
-      const pb = peb(r.order_id, r.line_no);
-      batchForm(p, { order: { id: r.order_id, line_no: r.line_no, number: r.order_number }, customer: r.customer_name, code: r.code || '', pebble: pb, lockPebble: true,
+      const pb = peb(r), of = { id: r.order_id, line_no: r.line_no, number: r.order_number };
+      batchForm(p, { ...(r.stock ? { stockOrder: of, note: `طلب ${r.order_number}` } : { order: of, customer: r.customer_name }), code: r.code || '', pebble: pb, lockPebble: true,
         packages: r.price_unit === 'package' ? [{ type: r.package_type, weight: qtyText(r.unit_weight_kg).replace(/,/g, ''), count: String(Math.ceil(Number(r.left_kg) / Number(r.unit_weight_kg))) }] : [],
         quantity_kg: r.price_unit === 'ton' ? String(Number(r.left_kg)) : null });
     }
@@ -131,7 +132,7 @@ function batchesTable(list) {
     ${list.map(r => `<tr class="row-click" data-id="${r.id}"><td class="nowrap"><b class="batch-no">${esc(r.number)}</b>${r.continues_number ? `<div class="muted" style="font-size:12px">🔁 كمالة على ${esc(r.continues_number)}</div>` : ''}</td>
       <td class="nowrap">${r.code ? `<b>${esc(r.code)}</b>` : '<span class="muted">—</span>'}</td><td class="nowrap">${esc(fmtDate(r.created_at))}</td>
       <td>${esc(r.product_name)}${r.pebble ? `<div class="muted" style="font-size:12px">حصوة ${esc(r.pebble)}</div>` : ''}</td><td class="num">${esc(kgText(r.quantity_kg))}</td>
-      <td>${esc(r.customer || '—')}${r.order_number ? `<div class="muted" style="font-size:12px">طلب ${esc(r.order_number)}</div>` : ''}</td>
+      <td>${esc(batchDest(r))}${r.order_number || r.stock_order_number ? `<div class="muted" style="font-size:12px">طلب ${esc(r.order_number || r.stock_order_number)}</div>` : ''}</td>
       <td class="nowrap">${batchBadge(r.status)}${r.status === 'in_progress' ? approvalBadge(r) + startedBadge(r) : ''}${r.revisions ? ' <span class="badge st-pending">✏️ معدّل</span>' : ''}</td>
       <td class="nowrap">${esc(r.created_by || '')}</td></tr>`).join('')}</tbody></table>`;
 }
@@ -279,17 +280,17 @@ const leftName = l => l.name || l.product_name;
 
 // prefill: { code, customer, pebble, lockPebble, packages, quantity_kg, note, continues: باتش (للكمالة), order: { id, line_no, number } }
 function batchForm(p, prefill = {}) {
-  const st = S(), order = prefill.order || null;
+  const st = S(), order = prefill.order || null, sOrder = prefill.stockOrder || null;
   const lefts = st.leftovers.map(l => ({ ...l, free: Number(l.balance) - Number(l.planned) })).filter(l => l.free > 0.0005);
   const prodPk = p.packaging || [];
   let continues = prefill.continues || null;
   const m = openModal({
-    title: (continues ? '🔁 أمر تصنيع كمالة — ' : '🏭 أمر تصنيع — ') + p.name, small: `${p.lines.length ? `التركيبة إصدار ${p.formula_version} — ${p.lines.length} خامة` : 'المنتج من غير تركيبة'}${order ? ` — للطلب ${order.number}` : ''}`, wide: true,
-    body: `${order ? `<div class="notice">📦 للطلب ${esc(order.number)} (السطر ${esc(order.line_no)}) — الباتش هيبقى محجوز للطلب ده وعميله، ولما يتعلّم «تم التنفيذ» يظهر في «جاهز للتسليم».</div>` : ''}<div id="boCont"></div>
+    title: (continues ? '🔁 أمر تصنيع كمالة — ' : '🏭 أمر تصنيع — ') + p.name, small: `${p.lines.length ? `التركيبة إصدار ${p.formula_version} — ${p.lines.length} خامة` : 'المنتج من غير تركيبة'}${order ? ` — للطلب ${order.number}` : sOrder ? ` — لمخزن المصنع (طلب ${sOrder.number})` : ''}`, wide: true,
+    body: `${sOrder ? `<div class="notice">🏭 لمخزن المصنع — طلب ${esc(sOrder.number)} (السطر ${esc(sOrder.line_no)}): لما يتعلّم «تم التنفيذ» يدخل المنتج التام ويتباع لأي عميل.</div>` : order ? '' : destChips('boDest', 'cust')}${order ? `<div class="notice">📦 للطلب ${esc(order.number)} (السطر ${esc(order.line_no)}) — الباتش هيبقى محجوز للطلب ده وعميله، ولما يتعلّم «تم التنفيذ» يظهر في «جاهز للتسليم».</div>` : ''}<div id="boCont"></div>
       <datalist id="boCodes">${(st.codes || []).map(c => `<option value="${esc(c)}"></option>`).join('')}</datalist>
       <div class="form">
         <label>الكود<input id="boCode" maxlength="60" list="boCodes" dir="auto" value="${esc(prefill.code || '')}" placeholder="كود العميل أو اللون"></label>
-        <label>العميل / الطلبية<input id="boCustomer" maxlength="120" value="${esc(prefill.customer || '')}"${order ? ' disabled' : ''}></label>
+        <label>العميل / الطلبية<input id="boCustomer" maxlength="120" placeholder="فاضي = لمخزن المصنع" value="${esc(prefill.customer || '')}"${order ? ' disabled' : ''}></label>
         <label>الحصوة<select id="boPebble"${prefill.lockPebble ? ' disabled title="زي الطلب"' : ''}>${pebbleOptions(prefill.pebble || null)}</select></label>
         <label>🏬 سحب الخامات والتعبئة من<select id="boStore">${storeOptions(prefill.store || p.store || 'factory')}</select></label>
         <label class="full">ملاحظات للصالة (اختياري)<input id="boNote" maxlength="300" value="${esc(prefill.note || '')}"></label>
@@ -320,6 +321,7 @@ function batchForm(p, prefill = {}) {
       <div class="modal-actions"><button type="button" class="primary" id="boOk">🏭 إصدار أمر التصنيع</button><button type="button" class="secondary" id="boBack">رجوع</button></div>`,
   });
   const b = m.el;
+  const toStock = attachDest(b, !!sOrder || (!!prefill.continues && !prefill.customer && !order));
   const paintCont = () => {
     $('#boCont', b).innerHTML = continues ? `<div class="notice">🔁 <b>كمالة على باتش ${esc(continues.number)}</b> (${esc(fmtDate(continues.created_at))})${continues.code ? ` — كود <b>${esc(continues.code)}</b>` : ''}${continues.customer ? ` — ${esc(continues.customer)}` : ''} <button type="button" class="secondary small" id="boContOff">مش كمالة</button></div>` : '';
     if (continues) $('#boContOff', b).addEventListener('click', () => { continues = null; paintCont(); paintHint(); });
@@ -331,7 +333,7 @@ function batchForm(p, prefill = {}) {
     $('#boCodeHint', b).innerHTML = prev ? `<div class="notice warn">الكود ده اتعمل قبل كده في <b>باتش ${esc(prev.number)}</b>${prev.customer ? ` لـ ${esc(prev.customer)}` : ''} (${esc(fmtDate(prev.created_at))}). <button type="button" class="secondary small" id="boMakeCont">اعتبره كمالة على ${esc(prev.number)}</button></div>` : '';
     if (prev) $('#boMakeCont', b).addEventListener('click', () => {
       continues = prev;
-      if (!$('#boCustomer', b).value.trim() && prev.customer) $('#boCustomer', b).value = prev.customer;
+      if (!toStock() && !$('#boCustomer', b).value.trim() && prev.customer) $('#boCustomer', b).value = prev.customer;
       if (!prefill.lockPebble) $('#boPebble', b).value = prev.pebble || '';
       paintCont(); paintHint();
     });
@@ -448,8 +450,10 @@ function batchForm(p, prefill = {}) {
     if (c.bad) return showError(err, c.bad);
     const kg = scaledToString(c.total, 3), code = $('#boCode', b).value.trim(), pebble = $('#boPebble', b).value || null;
     const parts = [c.nf ? 'من غير تركيبة' : `تركيبة ${qtyText(scaledToString(c.f, 3))} كجم`, c.L.total ? `رواكد ${qtyText(scaledToString(c.L.total, 3))} كجم` : '', c.E.total ? `بنود ${qtyText(scaledToString(c.E.total, 3))} كجم` : ''].filter(Boolean).join(' + ');
+    const cust = order || toStock() ? null : ($('#boCustomer', b).value.trim() || null), dest = order ? prefill.customer : cust || (toStock() ? null : continues && continues.customer);
     if (!await confirmBox(continues ? 'إصدار أمر تصنيع كمالة' : 'إصدار أمر تصنيع',
       `<b>${esc(p.name)}</b>${code ? ` — كود <b>${esc(code)}</b>` : ''} — حصوة <b>${esc(pebble || 'بدون')}</b>${continues ? `<div class="notice">🔁 كمالة على باتش ${esc(continues.number)}</div>` : ''}
+       <div style="margin-top:6px">${dest ? `👤 لعميل: <b>${esc(dest)}</b>` : '🏭 لمخزن المصنع — منتج تام لأي عميل'}</div>
        ${c.fromPk ? `<div class="muted" style="margin-top:6px">${pkText(c.pkg.rows)}</div>` : ''}${c.L.total || c.E.total || c.nf ? `<div class="muted" style="margin-top:6px">${esc(parts)}</div>` : ''}
        ${storesOf().length > 1 ? `<div class="muted" style="margin-top:6px">🏬 السحب من <b>${esc(storeName($('#boStore', b).value))}</b></div>` : ''}
        <div class="summary"><span>الكمية</span><strong>${esc(kgText(kg))}</strong></div>`, { ok: 'إصدار' })) return;
@@ -458,10 +462,10 @@ function batchForm(p, prefill = {}) {
         product_id: p.id, formula_kg: c.nf ? null : scaledToString(c.f, 3), no_formula: c.nf,
         leftovers: c.L.rows.map(r => ({ leftover_id: r.leftover_id, kg: r.kg })), lines: c.E.rows,
         packages: c.fromPk ? c.pkg.rows : null, code: code || null, note: $('#boNote', b).value.trim() || null, pebble, store: $('#boStore', b).value,
-        customer: order ? null : ($('#boCustomer', b).value.trim() || null), continues_batch_id: continues ? continues.id : null,
-        ...(order ? { order_id: order.id, order_line_no: order.line_no } : {}),
+        customer: cust, for_stock: toStock(), continues_batch_id: continues ? continues.id : null,
+        ...(order ? { order_id: order.id, order_line_no: order.line_no } : sOrder ? { stock_order_id: sOrder.id, stock_order_line: sOrder.line_no } : {}),
       };
-      const r = await submitOp({ op: 'batch_create', label: `🏭 أمر تصنيع — ${p.name}${code ? ' — ' + code : ''} — ${kgText(kg)}${order ? ' — طلب ' + order.number : ''}`, batch, finance: $('#boFinance', b).checked ? 'true' : 'false' });
+      const r = await submitOp({ op: 'batch_create', label: `🏭 أمر تصنيع — ${p.name}${code ? ' — ' + code : ''} — ${kgText(kg)}${order ? ' — طلب ' + order.number : toStock() ? ' — لمخزن المصنع' : ''}`, batch, finance: $('#boFinance', b).checked ? 'true' : 'false' });
       if (r.state === 'failed') return showError(err, r.error);
       m.close();
       afterSubmit(r, r.result && r.result.number ? `✅ اتعمل أمر التصنيع — باتش ${r.result.number}` : '✅ اتعمل أمر التصنيع');
@@ -493,7 +497,7 @@ function batchSheetHtml(b) {
     <div class="sheet-info">
       <div><small>الكمية</small><b>${esc(kgText(scaledToString(total, 3)))}</b></div>
       <div><small>التاريخ</small><b>${esc(fmtDate(b.created_at))}</b></div>
-      <div><small>العميل / الطلبية</small><b>${esc(b.customer || '—')}</b></div>
+      <div><small>العميل / الطلبية</small><b>${esc(batchDest(b))}</b></div>
       <div><small>إصدار التركيبة</small><b>${esc(b.formula_version)}</b></div>
     </div>
     <table class="sheet-table"><thead><tr><th>#</th><th>الخامة</th><th class="num">النسبة</th><th class="num">الكمية (كجم)</th><th class="sheet-notes">ملاحظات / الفرق</th><th class="sheet-check">✓</th></tr></thead><tbody>
@@ -540,7 +544,7 @@ function showBatch(id) {
         ${open ? `${waiting ? '' : '<button type="button" class="good" data-act="done">✅ تم التنفيذ</button>'}<button type="button" class="danger" data-act="cancel">إلغاء الباتش</button>` : ''}</div>
       ${pendingHere.length ? `<div class="notice warn">⏳ فيه عملية على الباتش ده اتبعتت ولسه الإدارة مسجّلتهاش: ${pendingHere.map(opLabel).join('، ')}</div>` : ''}
       ${waiting ? '<div class="notice warn">⏳ الباتش ده قيد موافقة مسؤول المالية — «تم التنفيذ» بيظهر بعد الموافقة.</div>' : ''}
-      <ul class="timeline" style="margin-bottom:12px"><li>🏭 <b>${esc(b.created_by || '')}</b> أصدره — ${esc(fmtDateTime(b.created_at))}${b.order_number ? ` — للطلب ${esc(b.order_number)}` : ''}</li>
+      <ul class="timeline" style="margin-bottom:12px"><li>🏭 <b>${esc(b.created_by || '')}</b> أصدره — ${esc(fmtDateTime(b.created_at))}${b.order_number ? ` — للطلب ${esc(b.order_number)}` : b.stock_order_number ? ` — للطلب ${esc(b.stock_order_number)}` : ''}</li>
         ${b.revision ? `<li>✏️ <b>${esc(b.revision.by)}</b> عدّله (تعديل رقم ${esc(b.revision.rev_no)}) — ${esc(fmtDateTime(b.revision.at))}<br><span class="muted">${esc(b.revision.reason)}</span></li>` : ''}
         ${b.started_at ? `<li>🏭 اتبعت للإدارة «جاري التنفيذ» — ${esc(fmtDateTime(b.started_at))}</li>` : ''}
         ${b.done_at ? `<li>✅ اتعلّم «تم التنفيذ» — ${esc(fmtDateTime(b.done_at))}</li>` : ''}
@@ -762,7 +766,7 @@ Tabs.run = (el) => {
       <div class="tools"><button type="button" class="primary" data-act="plan">📋 خطة الإنتاج</button></div></div>
       ${running.length ? `<div class="table-wrap"><table><thead><tr><th>الباتش</th><th>المنتج</th><th>العميل / الطلبية</th><th class="num">الكمية</th><th>الحالة</th><th></th></tr></thead><tbody>
         ${running.map(b => `<tr><td class="nowrap"><b class="batch-no">${esc(b.number)}</b>${b.code ? `<div class="muted" style="font-size:12px">${esc(b.code)}</div>` : ''}</td>
-          <td>${esc(b.product_name + pebbleTag(b.pebble))}</td><td>${esc(b.customer || '—')}</td><td class="num">${esc(kgText(b.quantity_kg))}</td>
+          <td>${esc(b.product_name + pebbleTag(b.pebble))}</td><td>${esc(batchDest(b))}</td><td class="num">${esc(kgText(b.quantity_kg))}</td>
           <td class="nowrap">${b.started_at ? '<span class="badge st-approved">🏭 جاري التنفيذ</span>' : '<span class="badge">بيتعمل</span>'}${approvalBadge(b)}${b.revisions ? ' <span class="badge st-pending">✏️ معدّل</span>' : ''}</td>
           <td class="nowrap"><button type="button" class="secondary small" data-print="${b.id}">🖨️ الورقة</button>
             ${b.approval_status === 'waiting' ? '' : `<button type="button" class="good small" data-done="${b.id}">✅ تم التنفيذ</button>`}
@@ -775,7 +779,7 @@ Tabs.run = (el) => {
           <td class="nowrap"><button type="button" class="secondary small" data-plan="${esc(p.plan_date)}">فتح</button></td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">مفيش خطط في الأسبوعين دول — «📋 خطة الإنتاج» تعمل خطة بكرة</div>'}</div>
     <div class="panel"><div class="panel-head"><h2>✓ اتنفذ قريب</h2></div>
       ${recent.length ? `<div class="table-wrap"><table><thead><tr><th>الباتش</th><th>المنتج</th><th>العميل / الطلبية</th><th class="num">الكمية</th><th>اتنفذ</th><th class="num">رواكد</th><th></th></tr></thead><tbody>
-        ${recent.map(b => `<tr class="row-click" data-open="${b.id}"><td class="nowrap"><b class="batch-no">${esc(b.number)}</b></td><td>${esc(b.product_name)}</td><td>${esc(b.customer || '—')}</td>
+        ${recent.map(b => `<tr class="row-click" data-open="${b.id}"><td class="nowrap"><b class="batch-no">${esc(b.number)}</b></td><td>${esc(b.product_name)}</td><td>${esc(batchDest(b))}</td>
           <td class="num">${esc(kgText(b.quantity_kg))}</td><td class="nowrap">${esc(timeAgo(b.done_at))}</td><td class="num">${b.made_leftover_kg != null ? esc(qtyText(b.made_leftover_kg)) + ' كجم' : '<span class="muted">—</span>'}</td>
           <td class="nowrap"><button type="button" class="secondary small" data-print="${b.id}">🖨️</button></td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">مفيش</div>'}</div>`;
   el.addEventListener('click', async e => {
@@ -798,7 +802,7 @@ function planSheetHtml(date, rows, note) {
     ${note ? `<div class="sheet-note"><b>ملاحظات:</b> ${esc(note)}</div>` : ''}
     <table class="sheet-table"><thead><tr><th>#</th><th>الباتش</th><th>المنتج</th><th>الكود</th><th>العميل / الطلب</th><th class="num">الكمية</th><th>العبوات</th><th class="sheet-check">✓</th></tr></thead><tbody>
       ${rows.map((x, i) => `<tr><td>${i + 1}</td><td><b>${esc(x.number)}</b></td><td>${esc(x.product_name)}${x.pebble ? `<div class="sheet-was">حصوة ${esc(x.pebble)}</div>` : ''}</td><td>${esc(x.code || '—')}</td>
-        <td>${esc(x.customer || '—')}${x.order_number ? `<div class="sheet-was">طلب ${esc(x.order_number)}</div>` : ''}</td><td class="num">${esc(kgText(x.quantity_kg))}</td>
+        <td>${esc(batchDest(x))}${x.order_number ? `<div class="sheet-was">طلب ${esc(x.order_number)}</div>` : ''}</td><td class="num">${esc(kgText(x.quantity_kg))}</td>
         <td>${(x.packages || []).map(p => `${esc(qtyText(p.count))} ${esc(p.type)} ${esc(qtyText(p.weight))} كجم`).join('<br>') || '—'}</td><td class="sheet-check"></td></tr>`).join('')}
     </tbody></table>
     <div class="sheet-sign"><div>مسؤول التصنيع<span></span></div><div>المراجعة<span></span></div><div>التاريخ<span></span></div></div>
@@ -817,7 +821,7 @@ function planForm(date) {
       ${plan ? `<div class="notice">${plan.printed_at ? `🖨️ اتطبعت ${esc(fmtDateTime(plan.printed_at))}` : 'لسه متطبعتش'}${plan.sent_at ? ` — 📤 اتبعت للإدارة ${esc(fmtDateTime(plan.sent_at))}` : ''}</div>` : ''}
       ${rows.length ? `<div class="table-wrap"><table><thead><tr><th class="col-x"></th><th>الباتش</th><th>المنتج</th><th>الكود</th><th>العميل / الطلب</th><th class="num">الكمية</th><th>الحالة</th></tr></thead><tbody id="plRows">
         ${rows.map(x => `<tr><td><input type="checkbox" data-b="${x.id}"${inPlan.has(x.id) ? ' checked' : ''} aria-label="الباتش ${esc(x.number)}"></td><td class="nowrap"><b class="batch-no">${esc(x.number)}</b></td>
-          <td>${esc(x.product_name + pebbleTag(x.pebble))}</td><td class="nowrap">${esc(x.code || '—')}</td><td>${esc(x.customer || '—')}</td><td class="num">${esc(kgText(x.quantity_kg))}</td>
+          <td>${esc(x.product_name + pebbleTag(x.pebble))}</td><td class="nowrap">${esc(x.code || '—')}</td><td>${esc(batchDest(x))}</td><td class="num">${esc(kgText(x.quantity_kg))}</td>
           <td class="nowrap">${x.started_at ? '<span class="badge st-approved">🏭 جاري التنفيذ</span>' : x.approval_status === 'waiting' ? '<span class="badge st-pending">⏳ مستني المالية</span>' : '<span class="badge">بيتعمل</span>'}</td></tr>`).join('')}
         </tbody></table></div>` : '<div class="empty">مفيش أوامر تصنيع لسه بتتعمل</div>'}
       <div class="form-error hidden" id="plErr"></div>

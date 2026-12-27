@@ -78,6 +78,24 @@ function attachPackFill(box, tbody, onChange) {
   $('[data-pf-ton]', box).addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); run(); } });
 }
 
+// (0.67.0) الباتش / الطلب «لعميل» ولا «لمخزن المصنع» (منتج تام يتباع لأي عميل) — البرنامج وصفحة التصنيع
+const FACTORY_STORE = 'مخزن المصنع';
+const batchDest = b => b.customer || FACTORY_STORE;
+const destChips = (id, cur) => `<div class="chips" id="${id}" style="margin-bottom:12px">${[['cust', '👤 لعميل'], ['stock', '🏭 لمخزن المصنع (منتج تام)']].map(([k, l]) => `<button type="button" class="chip${k === cur ? ' active' : ''}" data-dest="${k}">${l}</button>`).join('')}</div>`;
+// أمر التصنيع: الاختيار بيقفل خانة العميل ويرجّعها ← دالة بترجّع true لو لمخزن المصنع
+function attachDest(b, start) {
+  const inp = $('#boCustomer', b), box = $('#boDest', b); let stock = !!start, kept = inp.value;
+  const paint = () => { if (box) $$('.chip', box).forEach(c => c.classList.toggle('active', (c.dataset.dest === 'stock') === stock)); if (stock) { inp.value = FACTORY_STORE; inp.disabled = true; } };
+  if (box) box.addEventListener('click', e => {
+    const c = e.target.closest('[data-dest]'); if (!c || (c.dataset.dest === 'stock') === stock) return;
+    stock = !stock;
+    if (stock) kept = inp.value; else { inp.value = kept; inp.disabled = false; }
+    paint(); if (!stock) inp.focus();
+  });
+  paint();
+  return () => stock;
+}
+
 // (sql/059) التركيبة لكل 1 طن أو لكل 100 كيلو (لكل منتج): المتخزن دايمًا كجم لكل طن — ده العرض والكتابة بس
 const fBasis = p => Number(p && p.formula_basis) === 100 ? 100 : 1000;
 const basisLabel = b => b === 100 ? 'كجم لكل 100 كيلو' : 'كجم لكل طن';

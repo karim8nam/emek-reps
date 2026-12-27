@@ -55,6 +55,7 @@ input.auto,select.auto{width:auto;max-width:100%}
 /* ---------- القوايم بصفحات (05-lists.js) */
 .list-filters{margin-bottom:12px}
 .list-filters select{max-width:min(240px,100%)}
+.list-filters #imItem{max-width:min(380px,100%)}
 .list-hint{font-size:13px;margin-top:10px}
 .pager{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:12px;font-size:13px;color:var(--muted)}
 .pager .tools{gap:6px}
@@ -165,6 +166,10 @@ body.locked #appShell,body.locked #modalRoot,body.locked #notifPanel,body.locked
 .lines-edit td.pct-bad{color:var(--danger);font-size:11px;line-height:1.3}
 .lines-edit .col-cont{width:36%;min-width:200px}
 .lines-edit input[data-f=type]{min-width:84px}
+.fg-count .fg-name{min-width:150px}
+.fg-count .fg-code{width:96px;min-width:92px}
+.fg-count .fg-n{width:78px;min-width:74px}
+.fg-count td{vertical-align:middle}
 
 /* ---------- 🎨 المظهر والاختصارات (07-look.js، 06-keys.js) */
 .look h3{margin:16px 0 8px;font-size:15px}
