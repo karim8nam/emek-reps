@@ -511,13 +511,14 @@ function showBatch(id) {
   if (!b) return showError(null, 'الباتش ده مش موجود هنا (الأقدم من 30 يوم في البرنامج عند الإدارة)');
   const waiting = b.status === 'in_progress' && b.approval_status === 'waiting';
   const open = b.status === 'in_progress';
+  const canPack = b.status === 'done' && Number(b.unpacked_kg || 0) > 0.0005;   // (sql/074) بعد التنفيذ «تعديل» بيضيف العبوات بس
   const pendingHere = waitingOps().filter(w => w.payload && String(w.payload.batch_id || '') === String(b.id));
   const m = openModal({
     title: 'باتش ' + b.number + (b.code ? ' — ' + b.code : ''), small: b.product_name, wide: true,
     body: `<div class="tools" style="margin-bottom:14px">${batchBadge(b.status)}${open ? approvalBadge(b) + startedBadge(b) : ''}${storesOf().length > 1 && !b.opening ? ` <span class="badge" title="الخامات والتعبئة">🏬 ${esc(b.store_name || storeName(b.store))}</span>` : ''}
         <button type="button" class="primary" data-act="print">🖨️ طباعة</button>
         ${b.status !== 'cancelled' && productOf(b.product_id) && productOf(b.product_id).active ? '<button type="button" class="secondary" data-act="continue">🔁 أمر تصنيع كمالة</button>' : ''}
-        ${open && !b.opening ? '<button type="button" class="secondary" data-act="revise">✏️ تعديل (الصالة عدّلت)</button>' : ''}
+        ${(open && !b.opening) || canPack ? '<button type="button" class="secondary" data-act="revise">✏️ تعديل (الصالة عدّلت)</button>' : ''}
         ${open && !b.opening && storesOf().length > 1 ? '<button type="button" class="secondary" data-act="store">🏬 غيّر المخزن</button>' : ''}
         ${open && !b.approval_status ? '<button type="button" class="secondary" data-act="to-finance">📤 ابعته للمالية توافق</button>' : ''}
         ${b.status === 'done' && !b.opening && b.made_leftover_kg == null ? '<button type="button" class="secondary" data-act="leftover">♻️ سجّل رواكد</button>' : ''}
@@ -530,6 +531,7 @@ function showBatch(id) {
         ${b.started_at ? `<li>🏭 اتبعت للإدارة «جاري التنفيذ» — ${esc(fmtDateTime(b.started_at))}</li>` : ''}
         ${b.done_at ? `<li>✅ اتعلّم «تم التنفيذ» — ${esc(fmtDateTime(b.done_at))}</li>` : ''}
         ${b.made_leftover_kg != null ? `<li>♻️ طلع منه رواكد <b>${esc(qtyText(b.made_leftover_kg))} كجم</b></li>` : ''}
+        ${(b.packed || []).map(a => `<li>📦 <b>${esc(a.by || '')}</b> ضاف العبوات: <b>${esc(qtyText(a.count))} ${esc(a.type)} ${esc(qtyText(a.weight))} كجم</b> — ${esc(fmtDateTime(a.at))}</li>`).join('')}
         ${(b.pack_adjust || []).map(a => `<li>📦 <b>${esc(a.by || '')}</b> سجّل ${a.delta < 0 ? 'عجز' : 'زيادة'} <b>${esc(qtyText(Math.abs(a.delta)))} ${esc(a.type)} ${esc(qtyText(a.weight))} كجم</b>${a.delta < 0 ? (a.back ? ' (العبوات الفاضية رجعت المخزن)' : ' (العبوات الفاضية على تكلفة الباتش)') : ''} — ${esc(fmtDateTime(a.at))}<br><span class="muted">${esc(a.note || '')}</span></li>`).join('')}
         ${b.cancelled_at ? `<li>🚫 اتلغى — ${esc(fmtDateTime(b.cancelled_at))}<br><span class="muted">${esc(b.cancel_reason || '')}</span></li>` : ''}</ul>
       <div class="sheet-preview">${batchSheetHtml(b)}</div>`,
@@ -540,7 +542,7 @@ function showBatch(id) {
     if (act === 'print') return printHtml(batchSheetHtml(b));
     if (act === 'continue') { m.close(); return batchForm(productOf(b.product_id), { code: b.code, customer: b.customer, pebble: b.pebble || null, packages: pkForEditor(b.packages), continues: b, store: b.store }); }
     if (act === 'store') { m.close(); return batchStoreForm(b); }
-    if (act === 'revise') { m.close(); return reviseBatchForm(b); }
+    if (act === 'revise') { m.close(); return canPack ? packDoneForm(b) : reviseBatchForm(b); }
     let payload = null, done = '';
     if (act === 'packs') {
       const r = await packAdjustBox(b); if (!r) return;
@@ -637,6 +639,39 @@ function batchStoreForm(bt) {
     const r = await submitOp({ op: 'batch_store', batch_id: String(bt.id), store: k, label: `🏬 باتش ${bt.number} — السحب من ${storeName(k)}` });
     if (r.state === 'failed') return showError($('#bsErr', m.el), r.error);
     m.close(); afterSubmit(r, '✅ اتغيّر مخزن الباتش');
+  }));
+}
+
+// (sql/074) «✏️ تعديل» بعد التنفيذ: إضافة العبوات لباتش اتنفذ من غير تعبئة (الخامات اتسحبت خلاص)
+function packDoneForm(bt) {
+  const prod = productOf(bt.product_id), prodPk = prod ? prod.packaging || [] : [], pp = prodPk.length === 1 ? prodPk[0] : null;
+  const loose = parseScaled(String(bt.unpacked_kg), 3) || 0n, w = pp ? parseScaled(String(pp.unit_weight_kg), 3) || 0n : 0n;
+  const m = openModal({
+    title: '✏️ تعديل الباتش ' + bt.number + ' — العبوات', small: `${bt.product_name}${bt.code ? ' — ' + bt.code : ''}`, wide: true,
+    body: `<div class="notice">${bt.opening ? 'اكتب عبوات الجاهز ده (من غير سحب من المخزن).' : `الباتش اتنفذ وخاماته اتسحبت — التعديل دلوقتي للعبوات بس. العبوات الفاضية وأكياسها بتتسحب من <b>${esc(bt.store_name || storeName(bt.store))}</b>.`}</div>
+      <div id="pdPk"></div>
+      <div class="summary"><span id="pdNote"></span><strong id="pdVal"></strong></div>
+      <div class="form-error hidden" id="pdErr"></div>
+      <div class="modal-actions"><button type="button" class="primary" id="pdOk">حفظ التعديل</button><button type="button" class="secondary" id="pdBack">رجوع</button></div>`,
+  });
+  const b = m.el; let pk = null;
+  const paint = () => {
+    if (!pk) return;
+    const r = pk.read(), left = loose - r.total;
+    $('#pdVal', b).textContent = qtyText(scaledToString(r.total, 3)) + ' كجم';
+    $('#pdNote', b).textContent = `من غير تعبئة ${qtyText(scaledToString(loose, 3))} كجم${left < 0n ? ' — العبوات أكبر منها' : left > 0n && r.total > 0n ? ` — هيفضل ${qtyText(scaledToString(left, 3))} كجم سايب` : ''}`;
+  };
+  pk = packagesEditor($('#pdPk', b), pp ? [{ type: pp.package_type, weight: String(Number(pp.unit_weight_kg)), count: w > 0n && loose >= w ? String(loose / w) : '', inner_id: pp.inner_id || null, inner_count: pp.inner_count }] : null,
+    paint, prodPk, bt.product_id, () => bt.store || 'factory');
+  paint();
+  $('#pdBack', b).addEventListener('click', () => m.close());
+  $('#pdOk', b).addEventListener('click', e => busy(e.currentTarget, async () => {
+    const err = $('#pdErr', b), r = pk.read(); err.classList.add('hidden');
+    const bad = r.bad || (!r.rows.length ? 'اكتب العبوات (النوع والوزن والعدد)' : r.total > loose ? `العبوات أكبر من اللي من غير تعبئة (${qtyText(scaledToString(loose, 3))} كجم)` : null);
+    if (bad) return showError(err, bad);
+    const s = await submitOp({ op: 'batch_pack_add', batch_id: String(bt.id), packages: r.rows, label: `✏️ إضافة عبوات — باتش ${bt.number}` });
+    if (s.state === 'failed') return showError(err, s.error);
+    m.close(); afterSubmit(s, '✅ اتضافت عبوات الباتش');
   }));
 }
 
