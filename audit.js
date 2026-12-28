@@ -1,7 +1,7 @@
 // سجل المراجعة: كل تغيير في البيانات — مين عمله، وإمتى، وكان إيه وبقى إيه. محدش يقدر يعدّله أو يمسحه.
 const AUDIT_TABLES = {
   spend_requests: 'طلبات الصرف', spend_request_lines: 'بنود الطلبات', treasury_movements: 'حركات الخزنة',
-  treasury_accounts: 'حسابات الخزنة', products: 'المنتجات', product_formula_lines: 'التركيبات', raw_materials: 'الخامات', deleted_formulas: 'التركيبات الممسوحة',
+  treasury_accounts: 'حسابات الخزنة', direct_entries: 'القيود المالية', products: 'المنتجات', product_formula_lines: 'التركيبات', raw_materials: 'الخامات', deleted_formulas: 'التركيبات الممسوحة',
   batches: 'أوامر التصنيع', batch_lines: 'كميات الباتشات', batch_packages: 'عبوات الباتشات', batch_revisions: 'تعديلات الصالة',
   batch_revision_lines: 'كميات التعديلات', batch_revision_packages: 'عبوات التعديلات',
   customers: 'العملاء', sales_docs: 'عروض الأسعار والفواتير', sales_doc_lines: 'أصناف المستندات', exit_permits: 'أذون تسليم البضاعة', company_info: 'بيانات الشركة',
@@ -88,7 +88,8 @@ function auditSummary(e) {
     if (t === 'spend_requests') return `طلب جديد ${n.number}: ${n.title} — ${money(n.amount)} (${STATUS_LABELS[n.status]})`;
     if (t === 'spend_request_lines') return `بند ${n.line_no}: ${n.item} — ${qtyText(n.qty)} ${n.unit} × ${money(n.unit_price)} = ${money(n.line_total)}`;
     if (t === 'treasury_movements') return `${MOVEMENT_LABELS[n.kind] || n.kind} ${money(n.amount)}${n.counterparty ? ' — ' + n.counterparty : ''}${n.note ? ' — ' + n.note : ''}`;
-    if (t === 'treasury_accounts') return `حساب جديد: ${n.name} (${ACCOUNT_KIND_LABELS[n.kind]})`;
+    if (t === 'treasury_accounts') return `حساب جديد: ${n.name} (${ACCOUNT_KIND_LABELS[n.expense_item_id ? 'item' : n.kind]})`;
+    if (t === 'direct_entries') return `قيد مالي ${n.number}: ${money(n.amount)} من ${n.from_name} إلى ${n.to_name}${n.note ? ' — ' + n.note : ''}`;
     if (t === 'profiles') return `مستخدم جديد: ${n.full_name}`;
     if (t === 'user_roles') return `دور جديد لـ ${People.name(n.user_id)}: ${ROLE_LABELS[n.role] || n.role}`;
     if (t === 'products') return `منتج جديد: ${n.name}`;

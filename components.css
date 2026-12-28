@@ -143,6 +143,10 @@ body.locked #appShell,body.locked #modalRoot,body.locked #notifPanel,body.locked
 .modal-title small{color:var(--muted)}
 .modal-title h3{margin:4px 0 0;font-size:20px}
 .modal-close{border:0;background:transparent;font-size:28px;cursor:pointer;color:var(--muted);line-height:1}
+.acc-total{font-size:15px;margin-inline-start:8px;white-space:nowrap}
+/* «◫ قايمتين جنب بعض»: اختيار القايمة، والشباك التاني من غير زرار الخروج (بيتقفل من ×) */
+.side-pick{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin-bottom:12px}
+body.side-win #logoutBtn{display:none}
 .modal-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:18px}
 .summary{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px 16px;border-radius:12px;background:var(--bg);margin:14px 0}
 .summary>span{color:var(--muted)}

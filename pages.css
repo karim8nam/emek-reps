@@ -2,6 +2,8 @@
 
 /* ---------- حسابات الخزنة: كل نوع عمود، والحسابات تحت بعض */
 .acc-cols{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;align-items:start}
+.acc-cols[data-n="2"],.acc-cols[data-n="4"]{grid-template-columns:repeat(2,minmax(0,1fr))}
+.de-entry{background:var(--soft);border-radius:12px;padding:12px}
 .acc-col{min-width:0;display:grid;gap:12px}
 .acc-col .section-title{margin:0}
 .acc-col .empty{padding:14px;border:1px dashed var(--line);border-radius:12px}

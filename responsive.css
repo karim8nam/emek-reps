@@ -20,7 +20,7 @@
 }
 @media(max-width:700px){
   .shell{padding:14px 16px 30px}
-  .grid,.grid-3,.grid.grid-2,.form,.kv,.acc-cols,.bg-cards{grid-template-columns:minmax(0,1fr)}
+  .grid,.grid-3,.grid.grid-2,.form,.kv,.acc-cols,.acc-cols[data-n],.bg-cards{grid-template-columns:minmax(0,1fr)}
   .brand{flex-wrap:wrap}
   .notif-panel{left:16px;top:120px}
   /* سطور العرض والفاتورة: عمودين بدل 5، والإجمالي سطر لوحده */
@@ -28,4 +28,7 @@
   .doc-line-total{grid-column:1 / -1;text-align:right;padding-bottom:0}
   .price-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
   .price-row .doc-line-x,.doc-line-row.no-batch .doc-line-x{grid-column:1 / -1;justify-self:start}
+}
+@media(min-width:480px) and (max-width:700px){
+  .grid,.grid-3,.kv{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
