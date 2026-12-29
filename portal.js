@@ -349,7 +349,7 @@
   // ---------- الطلبات: اللي على الموبايل + في الطريق + في المصنع + طلبات عملاؤه التانية
   // حالة التصنيع لكل صنف (لو اتعمله أمر تصنيع)
   const batchText = l => !l.batch ? '' : ` — 🏭 ${l.batch_status === 'done' ? 'اتصنع' : l.batch_status === 'cancelled' ? 'اتلغى أمر التصنيع' : 'بيتصنع'} (باتش ${l.batch})`;
-  const lineText = l => `${l.item || productName(l.product_id)} — ${l.unit === 'ton' ? tons(l.kg ?? l.quantity_kg) : `${qty(l.count)} ${l.type || l.package_type} × ${qty(l.weight)} كجم`}${l.code ? ' — ' + l.code : ''}${l.pebble ? ' — حصوة ' + l.pebble : ''}${batchText(l)}`;
+  const lineText = l => `${l.item || productName(l.product_id)} — ${l.unit === 'ton' ? tons(l.kg ?? l.quantity_kg) + (l.type || l.package_type ? ` (${l.type || l.package_type} ${qty(l.weight)} كجم)` : '') : `${qty(l.count)} ${l.type || l.package_type} × ${qty(l.weight)} كجم`}${l.code ? ' — ' + l.code : ''}${l.pebble ? ' — حصوة ' + l.pebble : ''}${batchText(l)}`;
   function stageOf(g) {
     const live = g.filter(d => d.type === 'invoice' && !['cancelled', 'rejected'].includes(d.status)).pop() || g[g.length - 1];
     const ex = g.filter(d => d.exit_no).pop();                       // (آخر تسليم خرج — وأول ما المبيعات تعلّم «✅ اتسلّمت» بيبقى «وصل العميل»)
@@ -392,8 +392,8 @@
     const t = p.ton ? parseScaled(String(p.ton.price), 2) : null, w = parseScaled(String(Number(l.weight)), 3);
     return t != null && w != null ? scaledToString((t * w + 500000n) / 1000000n, 2) : null;
   };
-  // قيمة عرض السعر بأسعار القائمة — زي المصنع بالظبط (سطر الطن بيتقرّب للقرش، والضريبة 14% على الإجمالي) ← نص أو null
-  const quoteTotal = (lines, isTax) => {
+  // قيمة عرض السعر (بسعر المندوب لو كاتبه، وإلا القائمة) — زي المصنع بالظبط (سطر الطن بيتقرّب للقرش، والضريبة 14% بعد الخصم) ← نص أو null
+  const quoteTotal = (lines, isTax, discount) => {
     let sub = 0n;
     for (const l of lines || []) {
       const raw = l.price != null ? l.price : listPrice(l), pr = raw != null ? parseScaled(String(raw), 2) : null;
@@ -401,6 +401,7 @@
       if (l.unit === 'ton') { const t = parseScaled(String(l.kg ?? l.quantity_kg), 3); if (t == null) return null; sub += (t * pr + 500000n) / 1000000n; }
       else { const n = parseScaled(String(l.count), 0); if (n == null) return null; sub += n * pr; }
     }
+    sub -= parseScaled(String(discount || 0), 2) || 0n;
     return scaledToString(sub + (isTax ? (sub * 14n + 50n) / 100n : 0n), 2);
   };
   const KIND_CHIP = '<span class="chip gray">🧾 عرض سعر</span>';
@@ -411,7 +412,7 @@
     const groups = new Map();
     for (const d of [...s.docs].sort((a, b) => a.id - b.id)) { const r = Number(d.root); if (!groups.has(r)) groups.set(r, []); groups.get(r).push(d); }
     const cards = [], used = new Set(), known = new Set(s.orders.map(o => o.uid));
-    const fromPayload = (p, kind) => ({ kind, lines: (p.lines || []).map(l => ({ ...l, kg: l.quantity_kg })), total: kind === 'quote' ? quoteTotal(p.lines, p.is_tax) : null });
+    const fromPayload = (p, kind) => ({ kind, lines: (p.lines || []).map(l => ({ ...l, kg: l.quantity_kg })), total: kind === 'quote' ? quoteTotal(p.lines, p.is_tax, p.discount) : null });
     for (const o of out) cards.push({ at: o.created_at, customer: o.payload.customer_id ? (customerById(o.payload.customer_id) || {}).name : o.payload.new_customer_name,
       stage: o.state === 'failed' ? ['مقبلش: ' + o.error, 'bad'] : ['على الموبايل — لسه متبعتش', 'gray'], ...fromPayload(o.payload, o.kind), out: o });
     for (const i of inbox) {
@@ -424,13 +425,13 @@
       let g = null;
       if (o.doc_id) { const d = s.docs.find(x => Number(x.id) === Number(o.doc_id)); if (d) { g = groups.get(Number(d.root)); used.add(Number(d.root)); } }
       const isQ = o.kind === 'quote';
-      const stage = o.status === 'rejected' ? (isQ ? ['المدير رفضه', 'bad'] : ['اترفض: ' + (o.reason || ''), 'bad'])
-        : o.status === 'pending' ? (isQ ? ['قيد موافقة المدير', 'warn'] : o.lines.some(l => l.batch) ? ['وصل المصنع — بيتصنع', 'warn'] : ['وصل المصنع — بيتراجع', 'warn'])
+      const stage = o.status === 'rejected' ? (isQ ? ['عرض السعر اترفض', 'bad'] : ['اترفض: ' + (o.reason || ''), 'bad'])
+        : o.status === 'pending' ? (isQ ? ['مستني موافقة المدير أو المالية', 'warn'] : o.lines.some(l => l.batch) ? ['وصل المصنع — بيتصنع', 'warn'] : ['وصل المصنع — بيتراجع', 'warn'])
         : g ? stageOf(g) : ['اتسجل', ''];
       const liveDoc = g ? (g.filter(d => d.type === 'invoice').pop() || g[g.length - 1]) : null;
       const q = g ? g.find(d => d.type === 'quote') : null, cs = q ? confirmState(q.id) : null;
       cards.push({ at: o.created_at, customer: o.customer, stage, lines: liveDoc ? liveDoc.lines : o.lines, number: liveDoc ? docLabel(liveDoc) : isQ ? '' : 'طلب ' + o.id, mine: true,
-        kind: liveDoc ? null : o.kind, total: isQ ? (liveDoc ? liveDoc.total : quoteTotal(o.lines, o.is_tax)) : null, invoice: exitedInvoice(g), quote: confirmable(g),
+        kind: liveDoc ? null : o.kind, total: isQ ? (liveDoc ? liveDoc.total : quoteTotal(o.lines, o.is_tax, o.discount)) : null, invoice: exitedInvoice(g), quote: confirmable(g),
         out: cs && cs.out, why: isQ && o.status === 'rejected' ? 'السبب: ' + (o.reason || '') : cs && cs.error });
     }
     for (const [r, g] of groups) {
@@ -987,7 +988,7 @@
     const s = st();
     let fresh = !orderDraft;
     const d = orderDraft || { customer: '', lines: [{}], note: '' };
-    // «طلب» ← المبيعات تتابعه. «عرض سعر» ← بأسعار القائمة بالظبط، وبيتعتمد لوحده (sql/085 — مش من العينات)
+    // «طلب» ← المبيعات تتابعه. «عرض سعر» ← بأسعار القائمة بيتعتمد لوحده (sql/085 — مش من العينات)، وسعر متغيّر أو خصم ← مدير الحسابات والمالية الأول (sql/087)
     let kind = d.sample_id ? 'order' : d.kind === 'quote' ? 'quote' : 'order';
     v.innerHTML = `<h2>طلب جديد</h2>
       ${d.sample_id ? `<div class="note good">🧪 طلبية من العينات اللي العميل اعتمدها (طلب عينات رقم ${esc(d.sample_id)}) — الأصناف والكود متكتبين، اكتب الكمية لكل صنف (بالطن أو بالعبوة). الأصناف دي هتتسجل إن العميل اعتمدها.</div>`
@@ -1007,6 +1008,7 @@
       <div id="ofLines"></div>
       <button type="button" class="secondary big" id="ofAdd">+ صنف تاني</button>
       <label class="mt12"><span id="ofNoteLbl"></span><textarea id="ofNote" maxlength="500"></textarea></label>
+      <label class="hidden" id="ofDiscBox">خصم على العرض كله بالجنيه (اختياري)<input id="ofDisc" inputmode="decimal" dir="ltr" maxlength="14" placeholder="0"></label>
       <label class="check-line hidden" id="ofTaxBox"><input type="checkbox" id="ofTax"> <span>ضريبية (+14% ضريبة القيمة المضافة)</span></label>
       <div class="total"><span id="ofTotalLbl">تقريبًا (حسب القائمة)</span><b id="ofTotal">—</b></div>
       <div class="error hidden" id="ofErr"></div>
@@ -1016,9 +1018,37 @@
     const products = s.products;
     const prodOpts = sel => '<option value="">— اختار الصنف —</option>' + products.map(p => `<option value="${p.id}"${Number(p.id) === Number(sel) ? ' selected' : ''}>${esc(p.name)}</option>`).join('');
     const prodOf = div => products.find(p => Number(p.id) === Number($('[data-f=product]', div).value));
+    // (sql/087) المصنع بيقبل تغيير السعر والتسعير بالطن
+    const canEdit = () => kind === 'quote' && !!s.quote_edit;
+    // السعر بالطن ولا بالعبوة: زي الكمية لحد ما المندوب يختار (وصنف ملوش سعر طن ← بالعبوة)
+    const basisOf = (div, p) => div.dataset.price || (div.dataset.unit === 'ton' && !(p && !p.ton && p.packages.length) ? 'ton' : 'package');
+    // سعر القائمة (قرش أو null) للتسعير والعبوة المختارين
+    const listOf = (div, p) => {
+      const tonP = p.ton ? parseScaled(String(p.ton.price), 2) : null, pk = $('[data-f=pk]', div).value;
+      if (basisOf(div, p) === 'ton') return tonP;
+      if (pk !== 'other') { const x = p.packages[Number(pk)]; return x ? parseScaled(String(x.price), 2) : null; }
+      const w = parseScaled($('[data-f=weight]', div).value, 3);
+      return tonP != null && w != null && w > 0n ? (tonP * w + 500000n) / 1000000n : null;
+    };
+    const perText = (div, p) => { if (basisOf(div, p) === 'ton') return 'للطن'; const pk = $('[data-f=pk]', div).value, t = pk === 'other' ? $('[data-f=ptype]', div).value.trim() : (p.packages[Number(pk)] || {}).type; return 'لل' + (t || 'عبوة'); };
+    // خانة السعر: بتتملي من القائمة كل ما الصنف أو العبوة أو طريقة التسعير تتغيّر، واللي المندوب كتبه بيفضل غير كده
+    const paintPrice = div => {
+      const p = prodOf(div), on = canEdit();
+      $('[data-pbox]', div).classList.toggle('hidden', !on); $('[data-pseg]', div).classList.toggle('hidden', !on); $('[data-qlbl]', div).classList.toggle('hidden', !on);
+      if (!on) { $('[data-hint]', div).classList.remove('changed'); return; }
+      const b = basisOf(div, p), inp = $('[data-f=price]', div);
+      $$('[data-pb]', div).forEach(x => x.classList.toggle('on', x.dataset.pb === b));
+      $('[data-plbl]', div).textContent = b === 'ton' ? 'سعر الطن (ج.م)' : 'سعر العبوة (ج.م)';
+      const list = p ? listOf(div, p) : null, pk = $('[data-f=pk]', div).value;
+      const key = p ? [p.id, b, b === 'ton' ? '' : pk === 'other' ? 'w' + $('[data-f=weight]', div).value : pk].join('|') : '';
+      if (div.dataset.pkey !== key) { if (div.dataset.pkey !== undefined || !inp.value) inp.value = list != null ? String(Number(scaledToString(list, 2))) : ''; div.dataset.pkey = key; }
+      const v = parseScaled(inp.value, 2), hint = $('[data-hint]', div), changed = !!p && v != null && v !== list;
+      hint.classList.toggle('changed', changed);
+      hint.textContent = !p ? '' : list == null ? '⚠️ ملوش سعر في القائمة — اكتب السعر، والمدير أو المالية يوافق' : changed ? `سعر القائمة ${money(scaledToString(list, 2))} — السعر اتغيّر` : `سعر القائمة ${perText(div, p)}: ${money(scaledToString(list, 2))}`;
+    };
     const paintLine = div => {
       const p = prodOf(div), unit = div.dataset.unit || 'ton';
-      $$('.seg button', div).forEach(b => b.classList.toggle('on', b.dataset.u === unit));
+      $$('[data-u]', div).forEach(b => b.classList.toggle('on', b.dataset.u === unit));
       $('[data-box=ton]', div).classList.toggle('hidden', unit !== 'ton');
       $('[data-box=package]', div).classList.toggle('hidden', unit !== 'package');
       // (الصنف اتغير ← العبوة بترجع لأول عبوة في قائمة أسعاره)
@@ -1028,31 +1058,38 @@
       const list = p ? p.packages : [];
       // (عرض السعر بأسعار القائمة بس ← «عبوة تانية» بس لو ليه سعر طن: سعرها = سعر الطن × وزنها)
       // (sql/062) العبوة ووزنها إجباري حتى بالطن — الطن بيتحوّل لعدد عبوات
-      const other = kind !== 'quote' || (p && p.ton);
+      const other = kind !== 'quote' || canEdit() || (p && p.ton);
       pk.innerHTML = list.map((x, i) => `<option value="${i}">${esc(x.type)} ${qty(x.weight)} كجم — ${esc(money(x.price))}</option>`).join('') + (other ? '<option value="other">عبوة تانية…</option>' : '');
       pk.value = [...pk.options].some(o => o.value === cur) ? cur : (list.length ? '0' : other ? 'other' : '');
       $('[data-other]', div).classList.toggle('hidden', pk.value !== 'other');
       $('[data-hint]', div).textContent = !p ? '' : kind === 'quote' && !list.length && !p.ton ? '⚠️ ملوش سعر في القائمة — اعمله «طلب»' : unit === 'ton' ? (p.ton ? `سعر الطن في القائمة: ${money(p.ton.price)} — اختار العبوة ووزنها` : 'اختار العبوة ووزنها — الطن بيتحسب عبوات')
         : kind === 'quote' && !list.length && !p.ton ? '⚠️ ملوش سعر في القائمة — اعمله «طلب»' : '';
+      paintPrice(div);
     };
     const addLine = (l = {}) => {
       const div = document.createElement('div');
       div.className = 'oline'; div.dataset.unit = l.unit || 'ton';
+      if (l.price_by) div.dataset.price = l.price_by;
       if (l.sline) div.dataset.sline = l.sline;                              // (الصنف ده من عينة العميل اعتمدها)
       div.innerHTML = `<div class="oline-head"><span><span data-n></span>${l.sline ? ' <span class="chip good" data-schip>🧪 من العينة</span>' : ''}</span><button type="button" class="x" data-del aria-label="شيل الصنف">×</button></div>
         <label>الصنف<select data-f="product">${prodOpts(l.product_id)}</select></label>
-        <div class="seg"><button type="button" data-u="ton">بالطن</button><button type="button" data-u="package">بالعبوة</button></div>
+        <div class="row segs"><div class="hidden" data-pseg><small>السعر</small><div class="seg"><button type="button" data-pb="ton">بالطن</button><button type="button" data-pb="package">بالعبوة</button></div></div>
+          <div><small class="hidden" data-qlbl>الكمية</small><div class="seg"><button type="button" data-u="ton">بالطن</button><button type="button" data-u="package">بالعبوة</button></div></div></div>
         <div class="row"><label>العبوة<select data-f="pk"></select></label>
           <label class="narrow w-count" data-box="package">العدد<input data-f="count" inputmode="numeric" dir="ltr" value="${esc(l.count || '')}"></label>
           <label class="narrow w-count" data-box="ton">الكمية (طن)<input data-f="tons" inputmode="decimal" dir="ltr" value="${esc(l.tons || '')}" placeholder="1.5"></label></div>
         <div class="row hidden" data-other><label>نوع العبوة<input data-f="ptype" list="pkTypes" maxlength="30" value="${esc(l.ptype || '')}"></label><label>الوزن (كجم)<input data-f="weight" inputmode="decimal" dir="ltr" value="${esc(l.weight || '')}"></label></div>
         <div class="hint" data-conv></div>
+        <label class="hidden" data-pbox><span data-plbl></span><input data-f="price" inputmode="decimal" dir="ltr" maxlength="14" value="${esc(l.price || '')}"></label>
+        <div class="hint" data-hint></div>
         <div class="row"><label>الكود / اللون (اختياري)<input data-f="code" maxlength="60" value="${esc(l.code || '')}"></label>
-          <label class="narrow w-pebble">الحصوة<select data-f="pebble">${pebbleOpts(l.pebble || '')}</select></label></div>
-        <div class="hint" data-hint></div>`;
+          <label class="narrow w-pebble">الحصوة<select data-f="pebble">${pebbleOpts(l.pebble || '')}</select></label></div>`;
       box.appendChild(div);
+      if (l.pkey && l.price) div.dataset.pkey = l.pkey;                       // (سعر متغيّر من اللي كان بيكتبه ← بيفضل)
+      const pkey = div.dataset.pkey, pval = l.price || '';
       paintLine(div);
       if (l.pk != null && [...$('[data-f=pk]', div).options].some(o => o.value === String(l.pk))) { $('[data-f=pk]', div).value = String(l.pk); paintLine(div); }
+      if (pkey && div.dataset.pkey === pkey) { $('[data-f=price]', div).value = pval; paintPrice(div); }
       number();
     };
     const number = () => $$('.oline', box).forEach((d, i) => { $('[data-n]', d).textContent = 'الصنف ' + (i + 1); });
@@ -1063,7 +1100,7 @@
       const code = $('[data-f=code]', div).value.trim(), pebble = $('[data-f=pebble]', div).value;
       const extra = { ...(code ? { code } : {}), ...(pebble ? { pebble } : {}), ...(div.dataset.sline ? { sample_line_no: Number(div.dataset.sline) } : {}) };
       // (sql/062) كل صنف بالعبوة ووزنها — حتى بالطن (الطن بيتحوّل لعدد عبوات بالتقريب لفوق)
-      const pk = $('[data-f=pk]', div).value, tonP = p.ton ? parseScaled(String(p.ton.price), 2) : null;
+      const pk = $('[data-f=pk]', div).value, tonP = p.ton ? parseScaled(String(p.ton.price), 2) : null, ed = canEdit();
       if (pk === '') return { bad: kind === 'quote' ? `«${p.name}» ملوش سعر في القائمة — اعمله «طلب»` : 'اختار العبوة' };
       let tp, w, each;                                                         // w = الوزن بالكيلو (3 كسور)، each = سعر العبوة بالقرش أو null
       if (pk !== 'other') { const x = p.packages[Number(pk)]; tp = x.type; w = parseScaled(String(Number(x.weight)), 3); each = parseScaled(String(x.price), 2); }
@@ -1073,10 +1110,21 @@
         if (w == null || w <= 0n) return { bad: 'اكتب وزن العبوة' };
         each = tonP != null ? (tonP * w + 500000n) / 1000000n : null;          // (زي المصنع: سعر الطن × الوزن)
       }
-      if (kind === 'quote' && each == null) return { bad: `«${p.name}» ملوش سعر في القائمة — اعمله «طلب»` };
-      let cnt, conv = '';
+      if (kind === 'quote' && !ed && each == null) return { bad: `«${p.name}» ملوش سعر في القائمة — اعمله «طلب»` };
+      let cnt, conv = '', t = null, own = {}, edited = false;
+      if (ed) {                                                                // (sql/087) السعر بيتبعت بس لو مختلف عن القائمة
+        const list = listOf(div, p), v = parseScaled($('[data-f=price]', div).value, 2);
+        if (v == null || v <= 0n) return { bad: 'اكتب السعر' };
+        each = v; edited = v !== list; if (edited) own = { price: scaledToString(v, 2) };
+        if (basisOf(div, p) === 'ton') {
+          let kg;
+          if (unit === 'ton') { kg = parseScaled($('[data-f=tons]', div).value, 6); if (kg == null || kg <= 0n) return { bad: 'اكتب الكمية بالطن' }; cnt = (kg + w - 1n) / w; conv = `${cnt * w === kg ? '=' : 'حوالي'} ${cnt} ${tp} × ${qty(scaledToString(w, 3))} كجم`; }
+          else { cnt = parseScaled($('[data-f=count]', div).value, 0); if (cnt == null || cnt <= 0n) return { bad: 'اكتب عدد العبوات' }; kg = cnt * w; conv = `= ${qty(scaledToString(kg, 6))} طن`; }
+          return { line: { product_id: p.id, unit: 'ton', quantity_kg: scaledToString(kg, 3), package_type: tp, weight: String(Number(scaledToString(w, 3))), ...own, ...extra }, est: (kg * v + 500000n) / 1000000n, conv, edited };
+        }
+      }
       if (unit === 'ton') {
-        const t = parseScaled($('[data-f=tons]', div).value, 6);             // طن بـ6 كسور = كيلو بـ3 (زي الوزن)
+        t = parseScaled($('[data-f=tons]', div).value, 6);             // طن بـ6 كسور = كيلو بـ3 (زي الوزن)
         if (t == null || t <= 0n) return { bad: 'اكتب الكمية بالطن' };
         cnt = (t + w - 1n) / w;
         conv = `= ${cnt} ${tp} × ${qty(scaledToString(w, 3))} كجم${cnt * w !== t ? ` (${qty(scaledToString(cnt * w, 6))} طن)` : ''}`;
@@ -1084,13 +1132,16 @@
         cnt = parseScaled($('[data-f=count]', div).value, 0);
         if (cnt == null || cnt <= 0n) return { bad: 'اكتب عدد العبوات' };
       }
-      return { line: { product_id: p.id, unit: 'package', package_type: tp, weight: String(Number(scaledToString(w, 3))), count: cnt.toString(), ...extra },
-        est: each != null ? cnt * each : null, conv };
+      return { line: { product_id: p.id, unit: 'package', package_type: tp, weight: String(Number(scaledToString(w, 3))), count: cnt.toString(), ...own, ...extra },
+        est: each != null ? cnt * each : null, conv, edited };
     };
     const isTax = () => kind === 'quote' && $('#ofTax', v).checked;
+    const discOf = () => canEdit() ? parseScaled($('#ofDisc', v).value.trim() || '0', 2) : 0n;       // (null = مش مكتوب صح)
     const recalc = () => {
-      let total = 0n, any = false, unknown = false;
-      for (const div of $$('.oline', box)) { const r = readLine(div); $('[data-conv]', div).textContent = r.conv || ''; if (r.est != null) { total += r.est; any = true; } else if (!r.bad) unknown = true; }
+      let total = 0n, any = false, unknown = false, ask = false;
+      for (const div of $$('.oline', box)) { paintPrice(div); const r = readLine(div); $('[data-conv]', div).textContent = r.conv || ''; ask = ask || !!r.edited; if (r.est != null) { total += r.est; any = true; } else if (!r.bad) unknown = true; }
+      const disc = discOf() || 0n; if (disc > 0n) { ask = true; total = total > disc ? total - disc : 0n; }
+      if (canEdit()) paintAsk(ask);
       if (isTax()) total += (total * 14n + 50n) / 100n;                      // (زي المصنع: 14% على الإجمالي، بالقرش)
       $('#ofTotal', v).textContent = any ? money(scaledToString(total, 2)) + (unknown ? ' + أصناف سعرها من المصنع' : '') : '—';
       orderDraft = snapshot();
@@ -1113,28 +1164,37 @@
       $('#ofFixNote', v).textContent = `«${g.c.name}» ${g.phone && g.address ? 'ملوش رقم موبايل ولا عنوان' : g.phone ? 'ملوش رقم موبايل' : 'ملوش عنوان'} في المصنع — اكتبه هنا وهيتسجل للعميل مع الطلب.`;
       $('#ofFixPhoneW', v).classList.toggle('hidden', !g.phone); $('#ofFixAddressW', v).classList.toggle('hidden', !g.address);
     };
+    // (sql/087) سعر متغيّر أو خصم ← مدير الحسابات والمالية، وأول واحد يوافق
+    const paintAsk = ask => {
+      const nt = $('#ofKindNote', v); nt.classList.toggle('warn', ask);
+      nt.innerHTML = ask ? 'فيه سعر متغيّر أو خصم: العرض بيروح <b>لمدير الحسابات والمالية</b>، وأول ما واحد فيهم يوافق تبعته للعميل.' : 'بأسعار القائمة: بياخد رقم من المصنع وتبعته للعميل على طول. لو غيّرت سعر أو عملت خصم، المدير أو المالية لازم يوافق الأول.';
+      $('#ofSend', v).textContent = ask ? '📤 ابعته للموافقة' : '🧾 اعمل عرض السعر';
+    };
     // نوع الطلب: النص والضريبة والعميل الجديد والعبوات
     const paintKind = () => {
       const q = kind === 'quote';
       $$('#ofKind button', v).forEach(b => b.classList.toggle('on', b.dataset.k === kind));
+      $('#ofKindNote', v).classList.remove('warn'); $('#ofDiscBox', v).classList.toggle('hidden', !canEdit());
       $('#ofKindNote', v).innerHTML = q
         ? 'بأسعار القائمة بالظبط. بياخد رقم من المصنع وتبعته للعميل PDF أو على الواتساب، ولما يوافق دوس <b>«✅ العميل أكّد»</b>.'
         : 'الطلب بيوصل للمبيعات في المصنع يراجعوه ويحولوه لعرض سعر أو فاتورة. الأسعار تحت تقريبية من قائمة الأسعار — السعر النهائي من المصنع.';
       $('#ofTaxBox', v).classList.toggle('hidden', !q);
       $('#ofNoteLbl', v).textContent = q ? 'ملاحظات (بتظهر للعميل في عرض السعر — اختياري)' : 'ملاحظات للمصنع (اختياري)';
       paintCust();
-      $('#ofTotalLbl', v).textContent = q ? 'إجمالي عرض السعر (بأسعار القائمة)' : 'تقريبًا (حسب القائمة)';
+      $('#ofTotalLbl', v).textContent = q ? 'إجمالي عرض السعر' : 'تقريبًا (حسب القائمة)';
       $('#ofSend', v).textContent = q ? '🧾 اعمل عرض السعر' : '📤 ابعت الطلب';
       $$('.oline', box).forEach(paintLine);
     };
-    const snapshot = () => ({ kind, tax: $('#ofTax', v).checked, customer: $('#ofCustomer', v).value, newName: $('#ofNewName', v).value, newPhone: $('#ofNewPhone', v).value, newAddress: $('#ofNewAddress', v).value,
+    const snapshot = () => ({ kind, disc: $('#ofDisc', v).value, tax: $('#ofTax', v).checked, customer: $('#ofCustomer', v).value, newName: $('#ofNewName', v).value, newPhone: $('#ofNewPhone', v).value, newAddress: $('#ofNewAddress', v).value,
       fixPhone: $('#ofFixPhone', v).value, fixAddress: $('#ofFixAddress', v).value, loc: $('#ofLoc', v).value, note: $('#ofNote', v).value, sample_id: d.sample_id || null,
       lines: $$('.oline', box).map(div => ({ product_id: $('[data-f=product]', div).value, unit: div.dataset.unit, tons: $('[data-f=tons]', div).value, pk: $('[data-f=pk]', div).value,
         count: $('[data-f=count]', div).value, ptype: $('[data-f=ptype]', div).value, weight: $('[data-f=weight]', div).value, code: $('[data-f=code]', div).value,
-        pebble: $('[data-f=pebble]', div).value, sline: div.dataset.sline || null })) });
+        pebble: $('[data-f=pebble]', div).value, sline: div.dataset.sline || null,
+        price_by: div.dataset.price || null, ...(canEdit() && readLine(div).edited ? { price: $('[data-f=price]', div).value, pkey: div.dataset.pkey } : {}) })) });
     box.addEventListener('click', e => {
       const div = e.target.closest('.oline'); if (!div) return;
       const u = e.target.closest('[data-u]'); if (u) { div.dataset.unit = u.dataset.u; paintLine(div); recalc(); return; }
+      const pb = e.target.closest('[data-pb]'); if (pb) { div.dataset.price = pb.dataset.pb; recalc(); return; }
       if (e.target.closest('[data-del]')) { if ($$('.oline', box).length > 1) div.remove(); number(); recalc(); }
     });
     box.addEventListener('change', e => {
@@ -1146,7 +1206,7 @@
     });
     box.addEventListener('input', recalc);
     $('#ofCustomer', v).addEventListener('change', () => { paintCust(); recalc(); });
-    ['#ofNote', '#ofNewName', '#ofNewPhone', '#ofNewAddress', '#ofFixPhone', '#ofFixAddress', '#ofLoc'].forEach(s2 => $(s2, v).addEventListener('input', recalc));
+    ['#ofDisc', '#ofNote', '#ofNewName', '#ofNewPhone', '#ofNewAddress', '#ofFixPhone', '#ofFixAddress', '#ofLoc'].forEach(s2 => $(s2, v).addEventListener('input', recalc));
     const setLoc = t => { $('#ofLoc', v).value = t; recalc(); };
     $('#ofLocMe', v).addEventListener('click', async e => { const b = e.currentTarget; b.disabled = true; b.textContent = '⏳ بيحدد…';
       try { setLoc(await gpsNow()); toast('✅ اتحدد الموقع', 'good'); } catch (ex) { toast(ex.message, 'bad'); } finally { b.disabled = false; b.textContent = '📍 أنا عنده دلوقتي'; } });
@@ -1164,7 +1224,7 @@
     $('#ofNewName', v).value = d.newName || ''; $('#ofNewPhone', v).value = d.newPhone || ''; $('#ofNewAddress', v).value = d.newAddress || ''; $('#ofNote', v).value = d.note || '';
     $('#ofLoc', v).value = d.loc ?? savedLoc();
     $('#ofFixPhone', v).value = d.fixPhone || ''; $('#ofFixAddress', v).value = d.fixAddress || '';
-    $('#ofTax', v).checked = !!d.tax;
+    $('#ofTax', v).checked = !!d.tax; $('#ofDisc', v).value = d.disc || '';
     (d.lines && d.lines.length ? d.lines : [{}]).forEach(addLine);
     if ($('#ofKind', v)) $('#ofKind', v).addEventListener('click', e => { const b = e.target.closest('[data-k]'); if (!b || b.dataset.k === kind) return; kind = b.dataset.k; paintKind(); recalc(); });
     $('#ofTax', v).addEventListener('change', recalc);
@@ -1212,8 +1272,14 @@
       if (d.sample_id && payload.lines.some(l => l.sample_line_no)) payload.sample_id = d.sample_id;      // (طلبية من عينات العميل اعتمدها)
       const note = $('#ofNote', v).value.trim(); if (note) payload.note = note;
       if (q) payload.is_tax = isTax();
-      const tot = q ? quoteTotal(payload.lines, payload.is_tax) : null;
-      if (!await confirmSheet(q ? 'تعمل عرض السعر؟' : 'ابعت الطلب؟', `<div class="item"><div class="item-head"><b>${esc(who)}</b>${tot != null ? moneyHtml(tot) : ''}</div>${q ? `<div class="item-sub">${KIND_CHIP} بأسعار القائمة${payload.is_tax ? ' — ضريبية' : ''}</div>` : ''}<ul class="lines">${payload.lines.map(l => `<li>${esc(lineText({ ...l, kg: l.quantity_kg }))}</li>`).join('')}</ul>${note ? `<div class="item-sub">${esc(note)}</div>` : ''}</div>`, q ? '🧾 اعمله' : '📤 ابعت')) return;
+      const disc = discOf();
+      if (disc == null || disc < 0n) return showErr(err, 'الخصم لازم يكون رقم');
+      if (disc > 0n && disc >= rows.reduce((t, r) => t + (r.est || 0n), 0n)) return showErr(err, 'الخصم لازم يبقى أقل من الإجمالي');
+      if (disc > 0n) payload.discount = scaledToString(disc, 2);
+      const ask = q && (disc > 0n || rows.some(r => r.edited));                // (sql/087) محتاج موافقة
+      const tot = q ? quoteTotal(payload.lines, payload.is_tax, payload.discount) : null;
+      const at = (l, i) => q ? ` — ${money(l.price ?? listPrice(l))} ${l.unit === 'ton' ? 'للطن' : 'لل' + l.package_type}${rows[i].edited ? ' (متغيّر)' : ''}` : '';
+      if (!await confirmSheet(ask ? 'تبعته للموافقة؟' : q ? 'تعمل عرض السعر؟' : 'ابعت الطلب؟', `<div class="item"><div class="item-head"><b>${esc(who)}</b>${tot != null ? moneyHtml(tot) : ''}</div>${q ? `<div class="item-sub">${KIND_CHIP} ${ask ? 'محتاج موافقة المدير أو المالية' : 'بأسعار القائمة'}${payload.discount ? ' — خصم ' + esc(money(payload.discount)) : ''}${payload.is_tax ? ' — ضريبية' : ''}</div>` : ''}<ul class="lines">${payload.lines.map((l, i) => `<li>${esc(lineText({ ...l, kg: l.quantity_kg }) + at(l, i))}</li>`).join('')}</ul>${note ? `<div class="item-sub">${esc(note)}</div>` : ''}</div>`, q && !ask ? '🧾 اعمله' : '📤 ابعت')) return;
       btn.disabled = true;
       try {
         const qid = uuid(), r = await queue(q ? 'quote' : 'order', payload, qid);
@@ -1224,8 +1290,8 @@
         if (cu && payload.customer_address) cu.address = payload.customer_address;
         if (cu && payload.customer_location) cu.location = payload.customer_location;
         orderDraft = null; tab = 'home'; render();
-        toast(r === 'sent' ? (q ? '✅ اتبعت — أول ما ياخد رقم هيفتح لوحده' : '✅ الطلب اتبعت للمصنع') : `📱 ${q ? 'عرض السعر' : 'الطلب'} اتحفظ على الموبايل — هيتبعت لوحده أول ما النت يرجع`, r === 'sent' ? 'good' : '');
-        if (q) waitQuote(qid);
+        toast(r === 'sent' ? (ask ? '✅ اتبعت للمدير والمالية — أول ما حد يوافق ابعته للعميل من الرئيسية' : q ? '✅ اتبعت — أول ما ياخد رقم هيفتح لوحده' : '✅ الطلب اتبعت للمصنع') : `📱 ${q ? 'عرض السعر' : 'الطلب'} اتحفظ على الموبايل — هيتبعت لوحده أول ما النت يرجع`, r === 'sent' ? 'good' : '');
+        if (q && !ask) waitQuote(qid);
       } catch (ex) { showErr(err, ex.message); }
       finally { if (btn.isConnected) btn.disabled = false; }
     });

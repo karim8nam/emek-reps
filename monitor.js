@@ -153,6 +153,8 @@ async function startApp(fresh) {
   await loadState();
 }
 const S = () => (F.data && F.data.state && !F.data.state.error ? F.data.state : null);
+const quotesOf = st => st.rquotes || [];                                  // (sql/087) عروض المناديب: سعر متغيّر أو خصم
+const nWaiting = st => st.docs.length + st.batches.length + quotesOf(st).length;
 const waitingDecision = (op, id) => ((F.data && F.data.inbox) || []).find(i => i.op === op && String(i.id) === String(id) && !i.delivered && !i.error);
 async function loadState(quiet) {
   try { F.data = await rpc('fin_link_state'); F.online = true; writeJson('state', F.data); }
@@ -186,7 +188,7 @@ function paintHeader() {
   bar.textContent = line; bar.classList.toggle('bad', bad); bar.classList.toggle('hidden', !line);
   $$('#nav button').forEach(b => b.classList.toggle('active', b.dataset.tab === F.tab));
   const set = (k, v) => { const el = $(`[data-count="${k}"]`); el.textContent = v; el.classList.toggle('hidden', !v); };
-  set('ok', st ? st.docs.filter(x => !waitingDecision('doc', x.id)).length + st.batches.filter(x => !waitingDecision('batch', x.id)).length : 0);
+  set('ok', st ? st.docs.filter(x => !waitingDecision('doc', x.id)).length + st.batches.filter(x => !waitingDecision('batch', x.id)).length + quotesOf(st).filter(x => !waitingDecision('rep_quote', x.id)).length : 0);
   set('notifs', st ? st.notifs.filter(x => x.id > Number(readJson('seen', 0))).length : 0);
 }
 
@@ -265,7 +267,7 @@ const join = (...xs) => xs.filter(Boolean).map(esc).join(' — ');
 Tabs.home = (el, st) => {
   const sum = l => l.reduce((s, x) => s + Number(x.total ?? x.amount), 0), inv = st.invoices.filter(x => !['cancelled', 'rejected'].includes(x.status));
   const card = (l, v, mini) => `<div class="card"><small>${esc(l)}</small><strong>${v}</strong>${mini ? `<div class="mini">${esc(mini)}</div>` : ''}</div>`;
-  const nOk = st.docs.length + st.batches.length, old = st.day !== cairoDay();
+  const nOk = nWaiting(st), old = st.day !== cairoDay();
   const fold = (k, title, list, row, empty) => `<div class="panel"><details class="fold" data-k="${k}"${F.open.has(k) ? ' open' : ''}><summary><span>${title}</span><span class="badge">${list.length}</span></summary>${list.length ? list.map(row).join('') : `<div class="empty">${empty}</div>`}</details></div>`;
   el.innerHTML = `${old ? `<div class="notice warn">الأرقام دي ليوم ${esc(dayName(st.day))} — لسه مفيش بيانات من السيرفر بعده.</div>` : ''}
     ${nOk ? `<div class="notice warn" style="display:flex;justify-content:space-between;align-items:center;gap:10px"><b>✅ ${nOk} مستني موافقتك</b><button type="button" class="primary small" data-go="ok">افتح</button></div>` : ''}
@@ -291,8 +293,10 @@ Tabs.home = (el, st) => {
   $$('details.fold', el).forEach(x => x.addEventListener('toggle', () => F.open[x.open ? 'add' : 'delete'](x.dataset.k)));
 };
 
-// ---------- ✅ الموافقات: عروض الأسعار والباتشات اللي اتبعتتله
+// ---------- ✅ الموافقات: عروض أسعار المناديب اللي سعرها اتغيّر (واصلة لمدير الحسابات كمان)، وعروض الأسعار والباتشات اللي اتبعتتله
 const lineQty = l => l.price_unit === 'ton' ? `${qtyText(Number(l.quantity_kg) / 1000)} طن` : `${qtyText(l.package_count)} ${l.package_type} × ${qtyText(l.unit_weight_kg)} كجم`;
+const rqQty = l => l.unit === 'ton' ? `${qtyText(Number(l.kg) / 1000)} طن (${l.type} ${qtyText(l.weight)} كجم)` : `${qtyText(l.count)} ${l.type} × ${qtyText(l.weight)} كجم`;
+const rqDiff = l => l.list == null ? '<br><b>ملوش سعر في القائمة</b>' : Math.abs(Number(l.price) - Number(l.list)) < 0.005 ? '' : `<br><b class="money out">${Number(l.price) < Number(l.list) ? '▼ أقل من' : '▲ أعلى من'} القائمة ${esc(money(l.list))}</b>`;
 Tabs.ok = (el, st) => {
   const seen = new Set(readJson('errs', [])), errs = F.data.inbox.filter(i => i.error && !seen.has(i.uid));
   const buttons = (op, x) => {
@@ -302,19 +306,24 @@ Tabs.ok = (el, st) => {
   };
   const ask = x => `<div class="mi-s">بعته ${join(x.by, x.at ? fmtDateTime(x.at) : '')}${x.ask ? `<br><b>${esc(x.ask)}</b>` : ''}</div>`;
   el.innerHTML = `<div data-ring="ok">${ringHtml('ok')}</div>${errs.map(i => `<div class="notice bad" style="display:flex;justify-content:space-between;gap:10px;align-items:center"><span><b>${esc(i.label || '')}</b> — القرار متسجلش: ${esc(i.error)}</span><button type="button" class="secondary small" data-err="${esc(i.uid)}">تمام</button></div>`).join('')}
+    ${quotesOf(st).map(x => `<div class="panel"><div class="mi-t"><h2>📱 عرض سعر من ${esc(x.rep)}</h2><strong>${moneyHtml(x.total)}</strong></div><div><b>${esc(x.customer)}</b></div>
+      <div class="mi-s">${esc(fmtDateTime(x.at))}${x.note ? `<br><b>📝 ${esc(x.note)}</b>` : ''}</div>
+      ${Number(x.discount) ? `<div class="notice bad" style="margin:10px 0">خصم ${esc(money(x.discount))} — ${esc(qtyText(Math.round(Number(x.discount) / Number(x.subtotal) * 10000) / 100))}% من ${esc(money(x.subtotal))}</div>` : ''}
+      ${x.lines.map(l => item(`${esc(l.product)}${l.code ? ` <span class="muted">كود ${esc(l.code)}</span>` : ''}${esc(pebbleTag(l.pebble))}`, moneyHtml(l.line_total), `${esc(rqQty(l))} × ${esc(money(l.price))} ${l.unit === 'ton' ? 'للطن' : 'لل' + esc(l.type)}${rqDiff(l)}`)).join('')}
+      <div class="mi-s">${join(Number(x.vat) ? 'ضريبة ' + money(x.vat) : '', 'واصل لمدير الحسابات كمان — أول قرار بيمشي')}</div>${buttons('rep_quote', x)}</div>`).join('')}
     ${st.docs.map(d => `<div class="panel"><div class="mi-t"><h2>عرض سعر ${esc(d.number)}</h2><strong>${moneyHtml(d.total)}</strong></div><div><b>${esc(d.customer)}</b>${d.site ? ` — 📍 ${esc(d.site)}` : ''}</div>${ask(d)}
       ${d.lines.map(l => item(`${esc(l.description)}${l.code ? ` <span class="muted">كود ${esc(l.code)}</span>` : ''}${esc(pebbleTag(l.pebble))}`, moneyHtml(l.line_total), `${esc(lineQty(l))} × ${esc(money(l.unit_price))}`)).join('')}
       <div class="mi-s">${join(Number(d.discount) ? 'خصم ' + money(d.discount) : '', Number(d.transport) ? 'نقل ' + money(d.transport) : '', Number(d.vat) ? 'ضريبة ' + money(d.vat) : '', d.note, 'كتبه ' + d.created_by)}</div>${buttons('doc', d)}</div>`).join('')}
     ${st.batches.map(b => `<div class="panel"><div class="mi-t"><h2>باتش ${esc(b.number)}</h2><strong>${esc(kgText(b.quantity_kg))}</strong></div><div><b>${esc(b.product)}</b>${b.code ? ` — كود ${esc(b.code)}` : ''}${esc(pebbleTag(b.pebble))}</div>${ask(b)}
       <div class="mi-s">${join(b.customer, ...b.packages.map(k => `${qtyText(k.count)} ${k.package_type} × ${qtyText(k.unit_weight_kg)} كجم`), b.note)}</div>${buttons('batch', b)}</div>`).join('')}
-    ${st.docs.length + st.batches.length ? '' : '<div class="panel"><div class="empty">✓ مفيش حاجة مستنية موافقتك</div></div>'}`;
+    ${nWaiting(st) ? '' : '<div class="panel"><div class="empty">✓ مفيش حاجة مستنية موافقتك</div></div>'}`;
   el.addEventListener('click', e => {
     const er = e.target.closest('[data-err]'); if (er) { writeJson('errs', [...seen, er.dataset.err].slice(-100)); return render(); }
     const b = e.target.closest('[data-yes],[data-nope]'); if (!b) return;
-    const yes = !!b.dataset.yes, [op, id] = (b.dataset.yes || b.dataset.nope).split(':'), x = (op === 'doc' ? st.docs : st.batches).find(v => String(v.id) === id);
-    const label = op === 'doc' ? `عرض سعر ${x.number}` : `باتش ${x.number}`;
+    const yes = !!b.dataset.yes, [op, id] = (b.dataset.yes || b.dataset.nope).split(':'), x = ({ doc: st.docs, batch: st.batches, rep_quote: quotesOf(st) })[op].find(v => String(v.id) === id);
+    const label = op === 'rep_quote' ? `عرض سعر ${x.rep} — ${x.customer}` : op === 'doc' ? `عرض سعر ${x.number}` : `باتش ${x.number}`;
     busy(b, async () => {
-      const note = await askBox(`${yes ? 'موافقة على' : 'رفض'} ${label}`, op === 'doc' ? `${esc(x.customer)} — <b>${esc(money(x.total))}</b>` : `${esc(x.product)} — <b>${esc(kgText(x.quantity_kg))}</b>${yes ? '' : '<br>الباتش هيتلغي.'}`,
+      const note = await askBox(`${yes ? 'موافقة على' : 'رفض'} ${label}`, op !== 'batch' ? `${esc(x.customer)} — <b>${esc(money(x.total))}</b>${op === 'rep_quote' ? `<br>${yes ? 'المندوب هيبعته للعميل.' : 'السبب بيظهر للمندوب.'}` : ''}` : `${esc(x.product)} — <b>${esc(kgText(x.quantity_kg))}</b>${yes ? '' : '<br>الباتش هيتلغي.'}`,
         { ok: yes ? '✅ موافق' : '⛔ ارفض', cls: yes ? 'good' : 'danger', reason: !yes });
       if (note === null) return;
       try {
