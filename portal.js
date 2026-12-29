@@ -30,6 +30,7 @@
   const arCollator = new Intl.Collator('ar', { numeric: true });
   const arCmp = (a, b) => arCollator.compare(arKey(a), arKey(b)) || arCollator.compare(String(a ?? ''), String(b ?? ''));
   const sortState = d => { const s = d && d.state; if (s) for (const k of ['products', 'customers']) if (Array.isArray(s[k])) s[k].sort((a, b) => arCmp(a.name, b.name)); return d; };
+  const waLink = (phone, t) => { const p = String(phone || '').replace(/[^0-9]/g, ''); return p ? 'https://wa.me/' + (p.startsWith('0') ? '2' + p : p) + (t ? '?text=' + encodeURIComponent(t) : '') : ''; };
   const isNetwork = e => /Failed to fetch|NetworkError|Load failed|network|fetch failed|ERR_|timed? ?out/i.test(String((e && (e.message || e)) || ''));
 
   let user = null, data = null, tab = 'home', online = true, sending = false, refreshTimer = null, orderDraft = null;
@@ -221,6 +222,7 @@
     data = sortState(readJson('state', null));
     render();
     loadPin();
+    QuotePdf.background().catch(() => {});                                // (ورقة عرض السعر بتتحفظ على الموبايل)
     await loadState();
     sendOutbox();
     clearInterval(refreshTimer);
@@ -244,6 +246,7 @@
     // (الفورم اللي بيتكتب أو الشيت المفتوح ميتلمسوش)
     if (!(quiet && (tab === 'order' || $('#sheetRoot').children.length))) render();
     else paintHeader();
+    quoteReady();
   }
   const st = () => (data && data.state) || null;
   const productName = id => ((st() && st().products) || []).find(p => Number(p.id) === Number(id))?.name || 'صنف';
@@ -265,8 +268,8 @@
 
   // ---------- الإرسال: كل حاجة بتتحفظ على الموبايل الأول، وبعدين بتتبعت (ولو النت قاطع بتستنى)
   // بيرجّع: 'sent' اتبعت / 'waiting' مستني النت على الموبايل / { error } المصنع رفضه (بيتشال من الموبايل عشان يتصلح ويتبعت تاني)
-  async function queue(kind, payload) {
-    const it = { uid: uuid(), kind, payload: { ...payload, phone_at: new Date().toISOString(), ...(data && 'live_at' in data ? { live: data.live_at } : {}) }, created_at: new Date().toISOString(), state: 'waiting' };
+  async function queue(kind, payload, uid = uuid()) {
+    const it = { uid, kind, payload: { ...payload, phone_at: new Date().toISOString(), ...(data && 'live_at' in data ? { live: data.live_at } : {}) }, created_at: new Date().toISOString(), state: 'waiting' };
     saveOutbox(outbox().concat(it));
     await sendOutbox();
     const now = outbox().find(x => x.uid === it.uid);
@@ -319,7 +322,7 @@
     const cs = live.status === 'approved' ? confirmState(live.id) : null;
     if (cs && cs.waiting) return ['✅ العميل أكّد — بيتبعت', 'gray'];
     if (cs && cs.error) return ['«العميل أكّد» مقبلش', 'bad'];                // (السبب تحت في الكارت)
-    return live.status === 'approved' ? ['اتوافق — مستني العميل', ''] : ['عرض سعر قيد الموافقة', 'warn'];
+    return live.status === 'approved' ? ['جاهز — مستني العميل', ''] : ['عرض سعر قيد الموافقة', 'warn'];
   }
   // «✅ العميل أكّد» اللي لسه في الطريق (على الموبايل أو في الصندوق) أو اللي المصنع مقبلوش
   function confirmState(docId) {
@@ -409,7 +412,7 @@
     ${ks.map(k => `<div class="item-sub">⚠️ ${esc(COMPLAINT_KIND[k.kind] || '')}: <span class="chip ${k.stage[1]}">${esc(k.stage[0])}</span></div>`).join('')}
     ${c.why ? `<div class="note bad mt12">${esc(c.why)}</div>` : ''}
     ${c.out && c.out.state === 'failed' ? `<div class="actions"><button type="button" class="danger" data-drop="${esc(c.out.uid)}">امسحه</button></div>` : ''}
-    ${c.quote ?`<div class="actions"><button type="button" class="good" data-qconfirm="${c.quote.id}">✅ العميل أكّد (يبقى طلب)</button></div>` : ''}
+    ${c.quote ? `<div class="actions">${c.quote.q ? `<button type="button" class="primary" data-qsend="${c.quote.id}">📤 ابعته للعميل</button>` : ''}<button type="button" class="good" data-qconfirm="${c.quote.id}">✅ العميل أكّد (يبقى طلب)</button></div>` : ''}
     ${c.invoice ? `<div class="actions"><button type="button" class="secondary" data-complain="${c.invoice.id}">⚠️ مشكلة في الطلب (ناقص / لون غلط)</button><button type="button" class="secondary" data-retform="${c.invoice.id}">↩️ مرتجع</button></div>` : ''}</div>`;
   };
 
@@ -475,6 +478,54 @@
       } catch (ex) { showErr(err, ex.message); }
       finally { if (btn.isConnected) btn.disabled = false; }
     };
+  }
+
+  // ---------- (sql/085) عرض السعر للعميل: PDF على ورقة الشركة، أو كلام على الواتساب
+  function quoteSheetData(d) {
+    const q = d.q, co = (st() && st().company) || {}, day = t => new Date(t).toLocaleDateString('en-GB', { timeZone: 'Africa/Cairo' });
+    const sum = l => l.sum != null ? l.sum : 0, n = v => Number(v || 0);
+    return { number: d.number, date: day(d.created_at), customer: { name: d.customer, address: q.address, phone: q.phone, site: q.site, tax: d.is_tax ? q.tax : null },
+      seller: d.is_tax && co.name ? { name: co.name, address: co.address, tax: co.tax, commercial: co.commercial } : null,
+      lines: d.lines.map(l => ({ item: l.item + (l.pebble ? ' — حصوة ' + l.pebble : ''), code: l.code, qty: l.unit === 'ton' ? tons(l.kg) : `${qty(l.count)} ${l.type} × ${qty(l.weight)} كجم`,
+        price: money(l.price), per: l.unit === 'ton' ? 'للطن' : 'لل' + l.type, sum: money(sum(l)) })),
+      totals: [...(n(q.subtotal) !== n(d.total) ? [['الإجمالي', money(q.subtotal)]] : []), ...(n(q.discount) ? [['الخصم', '− ' + money(q.discount)]] : []), ...(d.is_tax ? [['ضريبة 14%', money(q.vat)]] : []),
+        ...(n(q.transport) ? [['النقل', money(q.transport)]] : []), ['الإجمالي النهائي', money(d.total), true]],
+      notes: [q.note && 'ملاحظات: ' + q.note, q.valid_until && 'العرض سارٍ حتى ' + day(q.valid_until), co.terms].filter(Boolean),
+      foot: 'المندوب: ' + ((data.rep && data.rep.name) || '') };
+  }
+  const quoteText = (d, x) => [`عرض سعر رقم ${d.number}${st().company && st().company.name ? ' — ' + st().company.name : ''}`, 'السادة: ' + d.customer, '',
+    ...x.lines.map(l => `• ${l.item}${l.code ? ' (' + l.code + ')' : ''}\n  ${l.qty} — السعر ${l.price} ${l.per} = ${l.sum}`), '', ...x.totals.map(([a, b]) => a + ': ' + b), ...(x.notes.length ? ['', ...x.notes] : [])].join('\n');
+  async function quoteSend(id) {
+    const d = ((st() && st().docs) || []).find(v => Number(v.id) === Number(id)); if (!d || !d.q) return toast('حدّث الصفحة وجرّب تاني', 'bad');
+    const x = quoteSheetData(d), wa = waLink(d.q.phone, quoteText(d, x)), urls = [];
+    const sh = openSheet('عرض سعر ' + d.number, `<div class="actions top0"><button type="button" class="primary" id="qsShare" disabled>⏳ بيجهّز الـPDF…</button></div>
+      <div class="actions top0">${wa ? `<a class="btn-link wa" href="${esc(wa)}" target="_blank" rel="noopener">💬 كلام على واتساب العميل</a>` : ''}<a class="btn-link hidden" id="qsDown">⬇️ نزّل PDF</a></div>
+      <div class="error hidden" id="qsErr"></div><div id="qsPages"></div>`, { onClose: () => urls.forEach(u => URL.revokeObjectURL(u)) });
+    const btn = $('#qsShare', sh.el), down = $('#qsDown', sh.el);
+    try {
+      const pgs = await QuotePdf.pages(x), blob = await QuotePdf.pdf(pgs), name = `عرض سعر ${String(d.number).replace(/\//g, '-')}.pdf`;
+      const file = new File([blob], name, { type: 'application/pdf' }), url = URL.createObjectURL(blob); urls.push(url);
+      for (const c of pgs) { c.className = 'doc-page'; $('#qsPages', sh.el).appendChild(c); }
+      down.href = url; down.download = name; down.classList.remove('hidden');
+      if (!(navigator.canShare && navigator.canShare({ files: [file] }))) { btn.parentElement.classList.add('hidden'); return; }       // (المتصفح مبيشاركش ملفات ← التنزيل)
+      btn.textContent = '📤 ابعت PDF للعميل'; btn.disabled = false;
+      btn.onclick = async () => { try { await navigator.share({ files: [file], title: 'عرض سعر ' + d.number }); } catch (e) { if (e.name !== 'AbortError') toast('المشاركة مفتحتش — نزّل الـPDF وابعته', 'bad'); } };
+    } catch (e) { btn.parentElement.classList.add('hidden'); showErr($('#qsErr', sh.el), e.message); }
+  }
+  // بعد الإرسال: أول ما المصنع يسجّله وياخد رقم (دقيقة بالكتير) بيتفتح لوحده — ولو بيعمل حاجة تانية رسالة بس
+  let quoteWait = null, quoteTimer = null;
+  function waitQuote(uid) {
+    quoteWait = uid; clearInterval(quoteTimer); let n = 0;
+    quoteTimer = setInterval(() => { if (!quoteWait || ++n > 30) return clearInterval(quoteTimer); if (document.visibilityState === 'visible' && online) loadState(true); }, 5000);
+    quoteReady();
+  }
+  function quoteReady() {
+    if (!quoteWait || !st()) return;
+    const bad = (data.inbox || []).find(i => i.uid === quoteWait && i.error), o = st().orders.find(v => v.uid === quoteWait), d = o && st().docs.find(v => Number(v.id) === Number(o.doc_id));
+    if (!bad && !(d && d.q)) return;
+    quoteWait = null; clearInterval(quoteTimer);
+    if (bad) return toast('المصنع مقبلش عرض السعر: ' + bad.error, 'bad');
+    if (tab === 'home' && !lockedNow && !$('#sheetRoot').children.length) quoteSend(d.id); else toast(`✅ عرض السعر ${d.number} جاهز — ابعته من الرئيسية`, 'good');
   }
 
   // «✅ العميل أكّد» عرض السعر ← بيبقى طلب (المبيعات بتتابعه والمصنع بيبدأ)
@@ -843,10 +894,11 @@
     const rf = e.target.closest('[data-retform]'); if (rf) return returnForm(Number(rf.dataset.retform));      // (sql/065)
     const ap = e.target.closest('[data-sapprove]'); if (ap) return sampleApproveSheet(Number(ap.dataset.sapprove));
     const sp = e.target.closest('[data-sproblem]'); if (sp) return sampleProblemForm(Number(sp.dataset.sproblem));
+    const qs = e.target.closest('[data-qsend]'); if (qs) return quoteSend(Number(qs.dataset.qsend));
     const qc = e.target.closest('[data-qconfirm]'); if (qc) return quoteConfirm(Number(qc.dataset.qconfirm));
   }
   $('#view').addEventListener('click', cardClick);
-  $('#sheetRoot').addEventListener('click', e => { if (e.target.closest('[data-drop], [data-complain], [data-retform], [data-sapprove], [data-sproblem], [data-qconfirm]')) cardClick(e); });
+  $('#sheetRoot').addEventListener('click', e => { if (e.target.closest('[data-drop], [data-complain], [data-retform], [data-sapprove], [data-sproblem], [data-qsend], [data-qconfirm]')) cardClick(e); });
 
   function renderHome(v) {
     const s = st(), orders = orderCards(), cols = collectionCards(), ks = complaintCards(), rts = returnCards();
@@ -893,11 +945,11 @@
   function renderOrder(v) {
     const s = st();
     const d = orderDraft || { customer: '', lines: [{}], note: '' };
-    // «طلب» ← المبيعات تتابعه. «عرض سعر» ← بأسعار القائمة بالظبط، والمدير يوافق (مش من العينات، ولعميل من عملائي بس)
+    // «طلب» ← المبيعات تتابعه. «عرض سعر» ← بأسعار القائمة بالظبط، وبيتعتمد لوحده (sql/085 — مش من العينات)
     let kind = d.sample_id ? 'order' : d.kind === 'quote' ? 'quote' : 'order';
     v.innerHTML = `<h2>طلب جديد</h2>
       ${d.sample_id ? `<div class="note good">🧪 طلبية من العينات اللي العميل اعتمدها (طلب عينات رقم ${esc(d.sample_id)}) — الأصناف والكود متكتبين، اكتب الكمية لكل صنف (بالطن أو بالعبوة). الأصناف دي هتتسجل إن العميل اعتمدها.</div>`
-        : '<div class="seg" id="ofKind"><button type="button" data-k="order">📥 طلب (المبيعات تتابعه)</button><button type="button" data-k="quote">🧾 عرض سعر (المدير يوافق)</button></div>'}
+        : '<div class="seg" id="ofKind"><button type="button" data-k="order">📥 طلب (المبيعات تتابعه)</button><button type="button" data-k="quote">🧾 عرض سعر للعميل</button></div>'}
       <div class="note" id="ofKindNote"></div>
       <label>العميل<select id="ofCustomer"><option value="">— اختار العميل —</option>
         ${s.customers.map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}<option value="new">+ عميل جديد</option></select></label>
@@ -912,7 +964,7 @@
       <datalist id="pkTypes"><option value="شكارة"></option><option value="بستلة"></option><option value="جالون"></option><option value="برميل"></option><option value="كرتونة"></option></datalist>
       <div id="ofLines"></div>
       <button type="button" class="secondary big" id="ofAdd">+ صنف تاني</button>
-      <label class="mt12">ملاحظات للمصنع (اختياري)<textarea id="ofNote" maxlength="500"></textarea></label>
+      <label class="mt12"><span id="ofNoteLbl"></span><textarea id="ofNote" maxlength="500"></textarea></label>
       <label class="check-line hidden" id="ofTaxBox"><input type="checkbox" id="ofTax"> <span>ضريبية (+14% ضريبة القيمة المضافة)</span></label>
       <div class="total"><span id="ofTotalLbl">تقريبًا (حسب القائمة)</span><b id="ofTotal">—</b></div>
       <div class="error hidden" id="ofErr"></div>
@@ -1023,14 +1075,13 @@
       const q = kind === 'quote';
       $$('#ofKind button', v).forEach(b => b.classList.toggle('on', b.dataset.k === kind));
       $('#ofKindNote', v).innerHTML = q
-        ? 'عرض السعر بأسعار القائمة بالظبط ← بيروح لمدير الحسابات يوافق عليه. بعد الموافقة ابعته للعميل، ولما يوافق دوس <b>«✅ العميل أكّد»</b> ← بيبقى طلب والمصنع يبدأ.'
+        ? 'بأسعار القائمة بالظبط. بياخد رقم من المصنع وتبعته للعميل PDF أو على الواتساب، ولما يوافق دوس <b>«✅ العميل أكّد»</b>.'
         : 'الطلب بيوصل للمبيعات في المصنع يراجعوه ويحولوه لعرض سعر أو فاتورة. الأسعار تحت تقريبية من قائمة الأسعار — السعر النهائي من المصنع.';
       $('#ofTaxBox', v).classList.toggle('hidden', !q);
-      const nw = $('#ofCustomer option[value="new"]', v); nw.hidden = q; nw.disabled = q;
-      if (q && $('#ofCustomer', v).value === 'new') $('#ofCustomer', v).value = '';
+      $('#ofNoteLbl', v).textContent = q ? 'ملاحظات (بتظهر للعميل في عرض السعر — اختياري)' : 'ملاحظات للمصنع (اختياري)';
       paintCust();
       $('#ofTotalLbl', v).textContent = q ? 'إجمالي عرض السعر (بأسعار القائمة)' : 'تقريبًا (حسب القائمة)';
-      $('#ofSend', v).textContent = q ? '📤 ابعت عرض السعر للمدير' : '📤 ابعت الطلب';
+      $('#ofSend', v).textContent = q ? '🧾 اعمل عرض السعر' : '📤 ابعت الطلب';
       $$('.oline', box).forEach(paintLine);
     };
     const snapshot = () => ({ kind, tax: $('#ofTax', v).checked, customer: $('#ofCustomer', v).value, newName: $('#ofNewName', v).value, newPhone: $('#ofNewPhone', v).value, newAddress: $('#ofNewAddress', v).value,
@@ -1083,7 +1134,6 @@
       const err = $('#ofErr', v); err.classList.add('hidden');
       const cv = $('#ofCustomer', v).value, q = kind === 'quote';
       if (!cv) return showErr(err, 'اختار العميل');
-      if (q && cv === 'new') return showErr(err, 'عرض السعر لعميل من عملائك بس — العميل الجديد اعمله «طلب»');
       const payload = { lines: [] };
       let who;
       if (cv === 'new') {
@@ -1120,10 +1170,10 @@
       const note = $('#ofNote', v).value.trim(); if (note) payload.note = note;
       if (q) payload.is_tax = isTax();
       const tot = q ? quoteTotal(payload.lines, payload.is_tax) : null;
-      if (!await confirmSheet(q ? 'تبعت عرض السعر للمدير؟' : 'ابعت الطلب؟', `<div class="item"><div class="item-head"><b>${esc(who)}</b>${tot != null ? moneyHtml(tot) : ''}</div>${q ? `<div class="item-sub">${KIND_CHIP} بأسعار القائمة${payload.is_tax ? ' — ضريبية' : ''}</div>` : ''}<ul class="lines">${payload.lines.map(l => `<li>${esc(lineText({ ...l, kg: l.quantity_kg }))}</li>`).join('')}</ul>${note ? `<div class="item-sub">${esc(note)}</div>` : ''}</div>`, '📤 ابعت')) return;
+      if (!await confirmSheet(q ? 'تعمل عرض السعر؟' : 'ابعت الطلب؟', `<div class="item"><div class="item-head"><b>${esc(who)}</b>${tot != null ? moneyHtml(tot) : ''}</div>${q ? `<div class="item-sub">${KIND_CHIP} بأسعار القائمة${payload.is_tax ? ' — ضريبية' : ''}</div>` : ''}<ul class="lines">${payload.lines.map(l => `<li>${esc(lineText({ ...l, kg: l.quantity_kg }))}</li>`).join('')}</ul>${note ? `<div class="item-sub">${esc(note)}</div>` : ''}</div>`, q ? '🧾 اعمله' : '📤 ابعت')) return;
       btn.disabled = true;
       try {
-        const r = await queue(q ? 'quote' : 'order', payload);
+        const qid = uuid(), r = await queue(q ? 'quote' : 'order', payload, qid);
         if (r.error) return showErr(err, (q ? 'المصنع مقبلش عرض السعر: ' : 'المصنع مقبلش الطلب: ') + r.error);
         // (الموبايل / العنوان اللي اتكتب للعميل ← ميتسألش تاني لحد ما بيانات المصنع تتحدّث)
         const cu = payload.customer_id && customerById(payload.customer_id);
@@ -1131,7 +1181,8 @@
         if (cu && payload.customer_address) cu.address = payload.customer_address;
         if (cu && payload.customer_location) cu.location = payload.customer_location;
         orderDraft = null; tab = 'home'; render();
-        toast(r === 'sent' ? (q ? '✅ عرض السعر اتبعت للمدير' : '✅ الطلب اتبعت للمصنع') : `📱 ${q ? 'عرض السعر' : 'الطلب'} اتحفظ على الموبايل — هيتبعت لوحده أول ما النت يرجع`, r === 'sent' ? 'good' : '');
+        toast(r === 'sent' ? (q ? '✅ اتبعت — أول ما ياخد رقم هيفتح لوحده' : '✅ الطلب اتبعت للمصنع') : `📱 ${q ? 'عرض السعر' : 'الطلب'} اتحفظ على الموبايل — هيتبعت لوحده أول ما النت يرجع`, r === 'sent' ? 'good' : '');
+        if (q) waitQuote(qid);
       } catch (ex) { showErr(err, ex.message); }
       finally { if (btn.isConnected) btn.disabled = false; }
     });
@@ -1295,7 +1346,7 @@
   function customerSheet(id) {
     const c = customerById(id); if (!c) return;
     const phone = String(c.phone || '').replace(/[^0-9]/g, '');
-    const wa = phone ? 'https://wa.me/' + (phone.startsWith('0') ? '2' + phone : phone) : '';
+    const wa = waLink(phone);
     const orders = orderCards().filter(o => o.customer === c.name).slice(0, 10), cols = collectionCards().filter(x => x.customer === c.name).slice(0, 10);
     const invs = c.invoices || [];
     const sh = openSheet(c.name, `<div class="cards pair">
