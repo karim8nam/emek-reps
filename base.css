@@ -41,6 +41,27 @@ nav#nav{display:flex;flex-wrap:wrap;gap:7px;margin:-8px 0 18px;padding:8px 0;pos
 nav#nav button{border:1px solid var(--line);background:var(--surface);color:var(--muted);padding:10px 15px;border-radius:9px;white-space:nowrap;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
 nav#nav button:hover{border-color:var(--hover-line)}
 nav#nav button.active{background:var(--nav-active);color:var(--nav-active-ink);border-color:var(--nav-active)}
+/* البرنامج نفسه: القايمة عمود على اليمين ثابت، والصفحة بطول الشاشة. (صفحات الموبايل بتستخدم نفس الملف والقايمة عندها فوق) */
+.side-shell{max-width:none;padding:0;display:grid;grid-template-columns:184px minmax(0,1fr);align-items:start}
+.nav-side{position:sticky;top:0;height:100vh;box-sizing:border-box;overflow-y:auto;scrollbar-width:thin;padding:14px 10px;background:var(--surface);border-inline-end:1px solid var(--line)}
+.nav-side .brand{gap:9px;margin:0 2px 12px}
+.nav-side .brand>div:last-child{min-width:0}
+.nav-side .mark{width:36px;height:36px;font-size:20px;border-radius:10px}
+.nav-side .brand h1{font-size:17px}
+.nav-side .brand p{font-size:11.5px;line-height:1.5;overflow-wrap:anywhere}
+.nav-side nav#nav{flex-direction:column;flex-wrap:nowrap;gap:1px;margin:0;padding:0;position:static;background:none;box-shadow:none}
+.nav-side nav#nav button{justify-content:space-between;text-align:start;padding:7px 11px;border-color:transparent;background:none;color:var(--ink)}
+.nav-side nav#nav button:nth-child(odd){background:var(--soft)}
+.nav-side nav#nav button:nth-child(even){background:var(--row-hover)}
+.nav-side nav#nav button:hover{border-color:var(--hover-line);background:var(--row-sel)}
+.nav-side nav#nav button.active,.nav-side nav#nav button.active:nth-child(n){background:var(--nav-active);color:var(--nav-active-ink);border-color:var(--nav-active)}
+.main-col{min-width:0;box-sizing:border-box;width:100%;max-width:1640px;margin:0 auto;padding:12px 20px 34px}
+.top-bar{display:flex;align-items:flex-start;gap:8px;margin-bottom:12px}
+.nav-back{display:none}
+#navBtn{color:var(--ink)}
+#viewBtn{min-height:40px;white-space:nowrap}
+#navCount{display:none}
+.side-shell .settings-menu{top:12px}
 .update-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;background:var(--info-bg);color:var(--info);border:1px solid var(--line);border-radius:10px;padding:8px 12px;margin:-6px 0 12px;font-size:13px}
 .progress{height:10px;background:var(--muted-bg);border-radius:20px;overflow:hidden}
 .progress>div{height:100%;width:0;background:var(--blue);transition:width .2s}

@@ -48,6 +48,8 @@ button:disabled{opacity:.6}
 .actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
 .actions>button{flex:1 1 140px}
 .actions.top0{margin:0 0 6px}
+.actions.loc-actions{margin:0 0 12px}
+.loc-actions>button{flex:1 1 100px}
 .mt12{margin-top:12px}
 .w-count{width:96px}
 .w-pebble{width:120px}

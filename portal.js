@@ -872,6 +872,23 @@
     $('[data-col]', v).onclick = () => collectionForm(null);
   }
 
+  // (sql/084) موقع العميل: لينك خرائط (ولو جوه كلام) أو «خط العرض,خط الطول» ← لينك، وغير كده null (نفس فحص المصنع _map_url)
+  function mapUrl(v) {
+    const t = String(v || '').replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/٫/g, '.').replace(/،/g, ',').trim();
+    const c = /^\(?\s*(-?\d{1,2}(?:\.\d{1,12})?)\s*,\s*(-?\d{1,3}(?:\.\d{1,12})?)\s*\)?$/.exec(t);
+    if (c) return Math.abs(c[1]) <= 90 && Math.abs(c[2]) <= 180 ? `https://www.google.com/maps?q=${c[1]},${c[2]}` : null;
+    for (const x of t.match(/https?:\/\/[^\s<>"'`]+/gi) || []) {
+      const u = x.replace(/^http:/i, 'https:');
+      if (u.length <= 1000 && /^https:\/\/(maps\.google\.(com|co)(\.[a-z]{2})?([/?].*)?|(www\.)?google\.(com|co)(\.[a-z]{2})?\/maps([/?].*)?|maps\.app\.goo\.gl\/.+|goo\.gl\/maps\/.+|maps\.apple\.com([/?].*)?|maps\.apple\/.+)$/i.test(u)) return u;
+    }
+    return null;
+  }
+  const gpsNow = () => new Promise((res, rej) => {
+    if (!navigator.geolocation || !window.isSecureContext) return rej(new Error('الموبايل مش سامح بتحديد الموقع من هنا — افتح الخرائط وانسخ الموقع'));
+    navigator.geolocation.getCurrentPosition(p => res(`https://www.google.com/maps?q=${p.coords.latitude.toFixed(6)},${p.coords.longitude.toFixed(6)}`),
+      e => rej(new Error(e.code === 1 ? 'اسمح للصفحة بالموقع من إعدادات المتصفح' : 'مقدرتش أحدد الموقع — اتأكد إن الـGPS شغال وجرّب تاني')), { enableHighAccuracy: true, timeout: 20000, maximumAge: 30000 });
+  });
+
   // ---------- طلب جديد
   function renderOrder(v) {
     const s = st();
@@ -889,6 +906,8 @@
       <div id="ofFix" class="hidden"><div class="note warn" id="ofFixNote"></div>
         <div class="row"><label id="ofFixPhoneW">رقم موبايل العميل<input id="ofFixPhone" dir="ltr" inputmode="tel" maxlength="15" placeholder="01xxxxxxxxx"></label></div>
         <label id="ofFixAddressW">عنوان العميل<input id="ofFixAddress" maxlength="300" placeholder="المحافظة / المنطقة / الشارع"></label></div>
+      <div id="ofLocBox" class="hidden"><label>📍 موقع العميل (اختياري)<input id="ofLoc" dir="ltr" maxlength="1500" placeholder="الصق لينك الموقع هنا"></label>
+        <div class="actions loc-actions"><button type="button" class="secondary" id="ofLocMe">📍 أنا عنده دلوقتي</button><button type="button" class="secondary" id="ofLocPaste">📋 لصق</button><button type="button" class="secondary" id="ofLocMap">🗺️ خرائط جوجل</button></div></div>
       <datalist id="ofProspects">${(s.prospects || []).map(p => `<option value="${esc(p.name)}"></option>`).join('')}</datalist>
       <datalist id="pkTypes"><option value="شكارة"></option><option value="بستلة"></option><option value="جالون"></option><option value="برميل"></option><option value="كرتونة"></option></datalist>
       <div id="ofLines"></div>
@@ -985,7 +1004,13 @@
     // (sql/062) العميل لازم يبقى معاه موبايل وعنوان: الجديد بيتكتب كله، والموجود الناقص بيتكتب هنا ويتسجل للعميل
     const custGap = () => { const cv = $('#ofCustomer', v).value, c = cv && cv !== 'new' ? customerById(cv) : null;
       return c ? { c, phone: !String(c.phone || '').replace(/[^0-9]/g, ''), address: !String(c.address || '').trim() } : null; };
+    let locFor = null;                                                      // (الموقع المتسجل للعميل بيتكتب لوحده لما يتختار)
+    const savedLoc = () => { const cv = $('#ofCustomer', v).value, c = cv && cv !== 'new' ? customerById(cv) : null; return (c && c.location) || ''; };
     const paintCust = () => {
+      const lc = $('#ofCustomer', v).value;
+      $('#ofLocBox', v).classList.toggle('hidden', !lc);
+      if (locFor !== null && locFor !== lc) $('#ofLoc', v).value = savedLoc();
+      locFor = lc;
       $('#ofNew', v).classList.toggle('hidden', $('#ofCustomer', v).value !== 'new');
       const g = custGap(), need = !!g && (g.phone || g.address);
       $('#ofFix', v).classList.toggle('hidden', !need);
@@ -1009,7 +1034,7 @@
       $$('.oline', box).forEach(paintLine);
     };
     const snapshot = () => ({ kind, tax: $('#ofTax', v).checked, customer: $('#ofCustomer', v).value, newName: $('#ofNewName', v).value, newPhone: $('#ofNewPhone', v).value, newAddress: $('#ofNewAddress', v).value,
-      fixPhone: $('#ofFixPhone', v).value, fixAddress: $('#ofFixAddress', v).value, note: $('#ofNote', v).value, sample_id: d.sample_id || null,
+      fixPhone: $('#ofFixPhone', v).value, fixAddress: $('#ofFixAddress', v).value, loc: $('#ofLoc', v).value, note: $('#ofNote', v).value, sample_id: d.sample_id || null,
       lines: $$('.oline', box).map(div => ({ product_id: $('[data-f=product]', div).value, unit: div.dataset.unit, tons: $('[data-f=tons]', div).value, pk: $('[data-f=pk]', div).value,
         count: $('[data-f=count]', div).value, ptype: $('[data-f=ptype]', div).value, weight: $('[data-f=weight]', div).value, code: $('[data-f=code]', div).value,
         pebble: $('[data-f=pebble]', div).value, sline: div.dataset.sline || null })) });
@@ -1027,7 +1052,15 @@
     });
     box.addEventListener('input', recalc);
     $('#ofCustomer', v).addEventListener('change', () => { paintCust(); recalc(); });
-    ['#ofNote', '#ofNewName', '#ofNewPhone', '#ofNewAddress', '#ofFixPhone', '#ofFixAddress'].forEach(s2 => $(s2, v).addEventListener('input', recalc));
+    ['#ofNote', '#ofNewName', '#ofNewPhone', '#ofNewAddress', '#ofFixPhone', '#ofFixAddress', '#ofLoc'].forEach(s2 => $(s2, v).addEventListener('input', recalc));
+    const setLoc = t => { $('#ofLoc', v).value = t; recalc(); };
+    $('#ofLocMe', v).addEventListener('click', async e => { const b = e.currentTarget; b.disabled = true; b.textContent = '⏳ بيحدد…';
+      try { setLoc(await gpsNow()); toast('✅ اتحدد الموقع', 'good'); } catch (ex) { toast(ex.message, 'bad'); } finally { b.disabled = false; b.textContent = '📍 أنا عنده دلوقتي'; } });
+    $('#ofLocPaste', v).addEventListener('click', async () => { let t = '';
+      try { t = await navigator.clipboard.readText(); } catch (_) { $('#ofLoc', v).focus(); return toast('اضغط ضغطة طويلة في خانة الموقع واختار «لصق»'); }
+      const u = mapUrl(t); if (!u) return toast('اللي منسوخ مش موقع — انسخ لينك الموقع من الخرائط', 'bad'); setLoc(u); });
+    $('#ofLocMap', v).addEventListener('click', () => { const cv = $('#ofCustomer', v).value, c = customerById(cv), ad = cv === 'new' ? $('#ofNewAddress', v).value : (c && c.address) || $('#ofFixAddress', v).value;
+      window.open(mapUrl($('#ofLoc', v).value) || 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(ad.trim() || 'مصر'), '_blank'); });
     // (عميل بيجرّب من العينات ← تليفونه بيتكتب لوحده)
     $('#ofNewName', v).addEventListener('input', () => { const p = (s.prospects || []).find(x => x.name === $('#ofNewName', v).value.trim()); if (!p) return;
       if (p.phone && !$('#ofNewPhone', v).value) $('#ofNewPhone', v).value = p.phone; if (p.address && !$('#ofNewAddress', v).value) $('#ofNewAddress', v).value = p.address; recalc(); });
@@ -1035,6 +1068,7 @@
     // (لو رجع للطلب اللي كان بيكتبه)
     $('#ofCustomer', v).value = [...$('#ofCustomer', v).options].some(o => o.value === String(d.customer)) ? String(d.customer) : '';
     $('#ofNewName', v).value = d.newName || ''; $('#ofNewPhone', v).value = d.newPhone || ''; $('#ofNewAddress', v).value = d.newAddress || ''; $('#ofNote', v).value = d.note || '';
+    $('#ofLoc', v).value = d.loc ?? savedLoc();
     $('#ofFixPhone', v).value = d.fixPhone || ''; $('#ofFixAddress', v).value = d.fixAddress || '';
     $('#ofTax', v).checked = !!d.tax;
     (d.lines && d.lines.length ? d.lines : [{}]).forEach(addLine);
@@ -1075,6 +1109,9 @@
           payload.customer_address = ad;
         }
       }
+      const locT = $('#ofLoc', v).value.trim(), loc = mapUrl(locT);
+      if (locT && !loc) return showErr(err, 'الموقع لازم يكون لينك من خرائط جوجل');
+      if (loc && cv === 'new') payload.new_customer_location = loc; else if (loc && loc !== savedLoc()) payload.customer_location = loc;
       const rows = $$('.oline', box).map(readLine);
       const bad = rows.findIndex(r => r.bad);
       if (bad >= 0) return showErr(err, `الصنف ${bad + 1}: ${rows[bad].bad}`);
@@ -1092,6 +1129,7 @@
         const cu = payload.customer_id && customerById(payload.customer_id);
         if (cu && payload.customer_phone) cu.phone = payload.customer_phone;
         if (cu && payload.customer_address) cu.address = payload.customer_address;
+        if (cu && payload.customer_location) cu.location = payload.customer_location;
         orderDraft = null; tab = 'home'; render();
         toast(r === 'sent' ? (q ? '✅ عرض السعر اتبعت للمدير' : '✅ الطلب اتبعت للمصنع') : `📱 ${q ? 'عرض السعر' : 'الطلب'} اتحفظ على الموبايل — هيتبعت لوحده أول ما النت يرجع`, r === 'sent' ? 'good' : '');
       } catch (ex) { showErr(err, ex.message); }
@@ -1265,7 +1303,7 @@
         <div class="card"><small>مبلّغ عنه ومستني الخزنة</small><strong>${moneyHtml(c.pending)}</strong></div></div>
       ${Number(c.cheques) ? `<div class="note">🧾 شيكات تحت التحصيل ${moneyHtml(c.cheques)} — الرصيد بيقل لما تتصرف.</div>` : ''}
       ${c.address ?`<div class="item-sub">📍 ${esc(c.address)}</div>` : ''}
-      ${phone ? `<div class="actions"><a class="btn-link" href="tel:${esc(phone)}">📞 اتصال</a><a class="btn-link wa" href="${esc(wa)}" target="_blank" rel="noopener">واتساب</a></div>` : ''}
+      ${phone || mapUrl(c.location) ? `<div class="actions">${phone ? `<a class="btn-link" href="tel:${esc(phone)}">📞 اتصال</a><a class="btn-link wa" href="${esc(wa)}" target="_blank" rel="noopener">واتساب</a>` : ''}${mapUrl(c.location) ? `<a class="btn-link" href="${esc(mapUrl(c.location))}" target="_blank" rel="noopener">📍 الموقع</a>` : ''}</div>` : ''}
       <div class="actions"><button type="button" class="primary" data-act="order">➕ طلب للعميل ده</button><button type="button" class="good" data-act="col">💵 بلّغ عن تحصيل</button></div>
       <h3>فواتير عليها فلوس</h3><div class="list">${invs.map(x => `<div class="item"><div class="item-head"><b>فاتورة ${esc(x.number)}</b><span class="chip bad">باقي ${esc(money(x.left))}</span></div>
         <div class="item-sub">${esc(fmtDate(x.created_at))} — إجمالي ${moneyHtml(x.total)}</div>

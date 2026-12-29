@@ -46,6 +46,13 @@ button.link{border:0;background:none;color:var(--blue);cursor:pointer;padding:0;
 .chip{border:1px solid var(--line);background:var(--surface);color:var(--muted);border-radius:20px;padding:6px 13px;cursor:pointer;font-size:13px;white-space:nowrap}
 .chip.active{background:var(--blue);border-color:var(--blue);color:var(--on-accent)}
 .chip:not(.active):hover{border-color:var(--hover-line)}
+/* (0.74.0) التابات بمجموعات: الأقسام في صف تاني تحت التاب المفتوح */
+.chip .nav-count{display:inline-block;margin-inline-start:3px}
+.au-sub td{border-bottom-style:dashed;font-size:13px;color:var(--muted)}
+.au-sub td:nth-child(3){padding-inline-start:22px}
+.tab-subs{margin-top:8px;padding:8px 10px;border-radius:12px;background:var(--muted-bg)}
+.tab-subs .chip{padding:4px 11px;font-size:12.5px}
+.tab-subs .chip.active{background:var(--surface);color:var(--blue);font-weight:bold}
 .form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 .form .full{grid-column:1/-1}
 .check{display:flex;align-items:center;gap:8px;color:var(--ink);font-size:14px;cursor:pointer}
@@ -140,7 +147,11 @@ body.locked #appShell,body.locked #modalRoot,body.locked #notifPanel,body.locked
 .modal-card{position:relative;width:min(640px,100%);max-height:calc(100vh - 40px);overflow-y:auto;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:16px;padding:22px;box-shadow:var(--shadow-lg)}
 .modal-card.wide{width:min(900px,100%)}
 .modal-title{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;border-bottom:1px solid var(--line);padding-bottom:14px;margin-bottom:16px}
+.modal-title .view-btn{margin-inline-start:auto;white-space:nowrap}
+.modal-card.view-wide{width:min(1240px,100%)}
 .modal-title small{color:var(--muted)}
+.draft-bar{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin:0 0 14px}
+.draft-bar:not(.notice){justify-content:flex-end;margin:-4px 0 10px}
 .modal-title h3{margin:4px 0 0;font-size:20px}
 .modal-close{border:0;background:transparent;font-size:28px;cursor:pointer;color:var(--muted);line-height:1}
 .acc-total{font-size:15px;margin-inline-start:8px;white-space:nowrap}

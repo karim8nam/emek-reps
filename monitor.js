@@ -335,7 +335,7 @@ Tabs.notifs = (el, st) => {
 
 // ---------- 👀 مين عمل إيه
 const AREAS = {
-  money: ['💰 الخزنة والمشتريات', ['spend_requests', 'spend_request_lines', 'treasury_movements', 'treasury_accounts', 'cheques', 'cheque_events', 'cash_journals', 'cash_journal_lines', 'purchase_receipts', 'purchase_receipt_lines', 'suppliers', 'employee_advances', 'branch_transfers', 'expense_items', 'direct_entries']],
+  money: ['💰 الخزنة والمشتريات', ['spend_requests', 'spend_request_lines', 'treasury_movements', 'treasury_accounts', 'cheques', 'cheque_events', 'cash_journals', 'cash_journal_lines', 'purchase_receipts', 'purchase_receipt_lines', 'purchase_returns', 'purchase_return_lines', 'suppliers', 'employee_advances', 'branch_transfers', 'expense_items', 'direct_entries']],
   sales: ['🧾 المبيعات والعملاء', ['sales_docs', 'sales_doc_lines', 'sales_doc_edits', 'exit_permits', 'sales_returns', 'sales_return_lines', 'customers', 'price_list', 'price_changes', 'order_status_log', 'order_messages', 'order_holds', 'delivery_notes', 'delivery_note_lines', 'debt_due_dates', 'debt_followups',
     'rep_orders', 'rep_order_lines', 'rep_collections', 'rep_returns', 'rep_commissions', 'rep_settlements', 'sales_reps', 'sample_requests', 'sample_request_lines', 'sample_approvals', 'rep_complaints', 'rep_complaint_lines',
     'branch_orders', 'branch_order_lines', 'branch_order_adds', 'branch_order_edits', 'branch_bills', 'branch_bill_invoices', 'branch_returns', 'sales_branches']],

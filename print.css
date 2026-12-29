@@ -142,6 +142,14 @@ body .doc-sheet tbody>tr:nth-child(n)>td{background:transparent;box-shadow:none}
 .pl-b .doc-foot,.pl-one .doc-foot{margin-top:2px}
 .pl-b .doc-notes,.pl-one .doc-notes{text-align:right}
 
+/* «👁️ مشاهدة» (52-view.js): أي قايمة في ورقة — سطر أبيض وسطر فاتح، والعريضة بالعرض. الألوان ثابتة حتى في الوضع الغامق */
+.sheet.sheet-wide{max-width:1160px}
+.view-sheet h3{margin:14px 0 6px}
+.view-sheet .sheet-info span{font-weight:bold;overflow-wrap:anywhere}
+.view-sheet .muted{color:#555}
+body .view-sheet tbody>tr:nth-child(even)>td{background:#f6f8fb}
+body.dark .sheet{--ink:#14213d;--muted:#64748b;--line:#e2e8f0;--good:#059669;--warn:#d97706;--danger:#dc2626;--good-bg:#ecfdf5;--warn-bg:#fffbeb;--warn-ink:#92400e;--danger-bg:#fef2f2;--info-bg:#eff6ff;--info:#1d4ed8;--muted-bg:#f1f5f9;--credit:#6d28d9;--credit-bg:#f5f3ff}
+
 /* ---------- الطباعة نفسها */
 #printArea{display:none}
 @media print{
@@ -151,6 +159,9 @@ body .doc-sheet tbody>tr:nth-child(n)>td{background:transparent;box-shadow:none}
   body.printing #printArea{display:block}
   #printArea .sheet{border:0;max-width:none;padding:0;border-radius:0}
   #printArea .sheet tr{break-inside:avoid}
+  @page wide{size:A4 landscape;margin:10mm}
+  #printArea .sheet-wide{page:wide}
+  #printArea .view-sheet tfoot{display:table-row-group}
   /* المستندات: صفحة A4 من غير هوامش، والخلفية ثابتة على كل صفحة */
   @page letter{size:A4;margin:0}
   #printArea .doc-sheet{page:letter;max-width:none;min-height:0;overflow:visible}
