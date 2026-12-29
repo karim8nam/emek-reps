@@ -1,16 +1,13 @@
 // عرض السعر PDF من موبايل المندوب (sql/085): الورقة بتترسم على canvas (الموبايل نفسه بيظبط الحروف العربي) بنفس ترتيب ورقة البرنامج
-// وعلى خلفية عرض السعر، وكل صفحة صورة جوه ملف PDF — من غير نت ومن غير أي مكتبة.
+// وعلى خلفية عرض السعر المتسجلة على السيرفر (sql/086 — مفيش = ورقة بيضا باسم الشركة)، وكل صفحة صورة جوه ملف PDF من غير أي مكتبة.
 const QuotePdf = (() => {
-  const W = 1654, H = 2339, MM = W / 210, TOP = 26, BOTTOM = 40, SIDE = 13;          // A4 (نفس مسافات الخلفية الأصلية في البرنامج)
+  const W = 1654, H = 2339, MM = W / 210;          // A4
   const FONT = 'Tahoma,"Segoe UI","Noto Sans Arabic","Geeza Pro",sans-serif', INK = '#14213d';
-  let bg = null;
-  const background = () => bg || (bg = new Promise((res, rej) => {
-    const i = new Image(); i.onload = () => res(i); i.onerror = () => { bg = null; rej(new Error('ورقة الشركة متحملتش — افتح النت وجرّب تاني')); }; i.src = 'letterhead-quote.jpg';
-  }));
+  const load = src => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('الخلفية متحملتش')); i.src = src; });
 
-  // x = { number, date, customer:{name,address,phone,tax,site}, seller:{name,address,tax,commercial}|null, lines:[{item,code,qty,price,per,sum}], totals:[[label,value,big]], notes:[نص], foot }
-  async function pages(x) {
-    const img = await background(), out = [];
+  // bg = { img, top, bottom, side } أو null. x = { company,  number, date, customer:{name,address,phone,tax,site}, seller:{name,address,tax,commercial}|null, lines:[{item,code,qty,price,per,sum}], totals:[[label,value,big]], notes:[نص], foot }
+  function pages(x, bg) {
+    const out = [], TOP = bg ? bg.top : 24, BOTTOM = bg ? bg.bottom : 18, SIDE = bg ? bg.side : 13;
     let g, y;
     const mm = v => v * MM, L = SIDE, R = 210 - SIDE, END = 297 - BOTTOM;
     const font = (size, bold) => { g.font = `${bold ? 'bold ' : ''}${mm(size)}px ${FONT}`; };
@@ -31,7 +28,7 @@ const QuotePdf = (() => {
       return rows;
     };
     const box = (px, py, w, h, { fill = 'rgba(255,255,255,.88)', stroke = '#9aa3b2', lw = 0.25 } = {}) => { g.fillStyle = fill; g.fillRect(mm(px), mm(py), mm(w), mm(h)); g.strokeStyle = stroke; g.lineWidth = mm(lw); g.strokeRect(mm(px), mm(py), mm(w), mm(h)); };
-    const newPage = () => { const c = document.createElement('canvas'); c.width = W; c.height = H; g = c.getContext('2d', { willReadFrequently: true }); g.direction = 'rtl'; g.textBaseline = 'alphabetic'; g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); g.drawImage(img, 0, 0, W, H); out.push(c); y = TOP; };
+    const newPage = () => { const c = document.createElement('canvas'); c.width = W; c.height = H; g = c.getContext('2d', { willReadFrequently: true }); g.direction = 'rtl'; g.textBaseline = 'alphabetic'; g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); if (bg) g.drawImage(bg.img, 0, 0, W, H); else if (x.company) text(x.company, R, 16, 5, { bold: true }); out.push(c); y = TOP; };
     const need = h => { if (y + h > END) { newPage(); return true; } return false; };
 
     newPage();
@@ -47,7 +44,7 @@ const QuotePdf = (() => {
     y += ph + 4;
 
     // الجدول (العناوين بتتكرر في كل صفحة)
-    const cols = [['#', 8], ['الصنف', 50], ['الكود', 25], ['الكمية', 41], ['السعر', 29], ['الإجمالي', 31]];
+    const cols = [['#', 9], ...[['الصنف', 49], ['الكود', 25], ['الكمية', 41], ['السعر', 29], ['الإجمالي', 31]].map(([t, w]) => [t, w * (R - L - 9) / 175])];   // (بعرض الورقة حسب المسافة من الجنب)
     const cells = (h, draw, opts) => { let right = R; cols.forEach(([, w], i) => { box(right - w, y, w, h, opts); draw(i, right, w); right -= w; }); y += h; };
     const head = () => cells(8, (i, right, w) => text(cols[i][0], i > 3 ? right - w + 2 : right - 2, y + 5.4, 3.7, { bold: true, color: INK, align: i > 3 ? 'left' : 'right' }), { fill: '#eef1f6' });
     head();
@@ -91,5 +88,5 @@ const QuotePdf = (() => {
     add(`xref\n0 ${size}\n0000000000 65535 f \n${at.slice(1).map(v => String(v).padStart(10, '0') + ' 00000 n \n').join('')}trailer\n<< /Size ${size} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
     return new Blob(parts, { type: 'application/pdf' });
   }
-  return { pages, pdf, background };
+  return { pages, pdf, load };
 })();

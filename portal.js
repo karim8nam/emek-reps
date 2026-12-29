@@ -86,6 +86,47 @@
     return r.data;
   }
 
+  // ---------- (sql/086) خلفية عرض السعر من السيرفر: بتنزل مرة واحدة وبتتحفظ على الموبايل لحد ما تتغيّر
+  let quoteBg = null;                                                       // { at, p }
+  function loadQuoteBg() {
+    const m = st() && st().quote_bg; if (!m) return Promise.resolve(null);
+    if (!quoteBg || quoteBg.at !== m.at) {
+      const mine = { at: m.at }; quoteBg = mine;
+      mine.p = (async () => {
+        const store = window.caches ? await caches.open('emek-quote-bg').catch(() => null) : null, url = './quote-bg?' + encodeURIComponent(m.at);
+        const hit = store && await store.match(url).catch(() => null);
+        let src = hit && await hit.text();
+        if (!src) {
+          const r = await rpc('portal_quote_bg'); if (!r || !r.image) throw new Error('الخلفية لسه موصلتش');
+          src = r.image;
+          if (store && r.at === m.at) try { for (const k of await store.keys()) await store.delete(k); await store.put(url, new Response(src)); } catch (_) {}
+        }
+        return QuotePdf.load(src);
+      })();
+      mine.p.catch(() => { if (quoteBg === mine) quoteBg = null; });
+    }
+    return quoteBg.p.then(img => ({ img, top: Number(m.top), bottom: Number(m.bottom), side: Number(m.side) }));
+  }
+
+  // ---------- نسخة جديدة من الصفحة ← بتتحمل لوحدها، إلا لو فيه حاجة بتتكتب أو شيت مفتوح (بتستنى لما يخلص)
+  let blankDraft = null, updateAt = 0;
+  const typing = () => !!$('#sheetRoot').children.length || sending || (!!orderDraft && JSON.stringify(orderDraft) !== blankDraft) || (!user && !!($('#loginUser').value || $('#loginPass').value));
+  async function checkUpdate() {
+    if (document.visibilityState !== 'visible' || typing() || Date.now() - updateAt < 60000) return;
+    updateAt = Date.now();
+    try {
+      const r = await fetch('sw.js', { cache: 'no-store' }), v = r.ok && (/emek-portal-([^']+)'/.exec(await r.text()) || [])[1];
+      if (!v || v === C.VERSION || typing()) return;
+      // (نفس النسخة متتجربش أكتر من مرة كل 10 دقايق — الموقع ممكن ياخد وقت لحد ما كل ملفاته تتحدّث)
+      const [tried, at] = (sessionStorage.getItem('emek-update') || '').split('|'); if (tried === v && Date.now() - Number(at) < 600000) return;
+      sessionStorage.setItem('emek-update', v + '|' + Date.now());
+      await Promise.all(['./', ...$$('script[src],link[rel="stylesheet"]').map(x => x.src || x.href)].map(u => fetch(u, { cache: 'reload' })));   // (الملفات كلها جديدة قبل ما تفتح)
+      if (!typing()) location.reload(); else sessionStorage.removeItem('emek-update');
+    } catch (_) {}
+  }
+  document.addEventListener('visibilitychange', checkUpdate);
+  setInterval(checkUpdate, 120000);
+
   // ---------- الشيت اللي بيطلع من تحت
   function openSheet(title, body, { onClose } = {}) {
     const root = document.createElement('div');
@@ -222,7 +263,6 @@
     data = sortState(readJson('state', null));
     render();
     loadPin();
-    QuotePdf.background().catch(() => {});                                // (ورقة عرض السعر بتتحفظ على الموبايل)
     await loadState();
     sendOutbox();
     clearInterval(refreshTimer);
@@ -246,6 +286,7 @@
     // (الفورم اللي بيتكتب أو الشيت المفتوح ميتلمسوش)
     if (!(quiet && (tab === 'order' || $('#sheetRoot').children.length))) render();
     else paintHeader();
+    loadQuoteBg().catch(() => {});
     quoteReady();
   }
   const st = () => (data && data.state) || null;
@@ -484,7 +525,7 @@
   function quoteSheetData(d) {
     const q = d.q, co = (st() && st().company) || {}, day = t => new Date(t).toLocaleDateString('en-GB', { timeZone: 'Africa/Cairo' });
     const sum = l => l.sum != null ? l.sum : 0, n = v => Number(v || 0);
-    return { number: d.number, date: day(d.created_at), customer: { name: d.customer, address: q.address, phone: q.phone, site: q.site, tax: d.is_tax ? q.tax : null },
+    return { company: co.name, number: d.number, date: day(d.created_at), customer: { name: d.customer, address: q.address, phone: q.phone, site: q.site, tax: d.is_tax ? q.tax : null },
       seller: d.is_tax && co.name ? { name: co.name, address: co.address, tax: co.tax, commercial: co.commercial } : null,
       lines: d.lines.map(l => ({ item: l.item + (l.pebble ? ' — حصوة ' + l.pebble : ''), code: l.code, qty: l.unit === 'ton' ? tons(l.kg) : `${qty(l.count)} ${l.type} × ${qty(l.weight)} كجم`,
         price: money(l.price), per: l.unit === 'ton' ? 'للطن' : 'لل' + l.type, sum: money(sum(l)) })),
@@ -503,7 +544,7 @@
       <div class="error hidden" id="qsErr"></div><div id="qsPages"></div>`, { onClose: () => urls.forEach(u => URL.revokeObjectURL(u)) });
     const btn = $('#qsShare', sh.el), down = $('#qsDown', sh.el);
     try {
-      const pgs = await QuotePdf.pages(x), blob = await QuotePdf.pdf(pgs), name = `عرض سعر ${String(d.number).replace(/\//g, '-')}.pdf`;
+      const pgs = QuotePdf.pages(x, await loadQuoteBg().catch(() => null)), blob = await QuotePdf.pdf(pgs), name = `عرض سعر ${String(d.number).replace(/\//g, '-')}.pdf`;
       const file = new File([blob], name, { type: 'application/pdf' }), url = URL.createObjectURL(blob); urls.push(url);
       for (const c of pgs) { c.className = 'doc-page'; $('#qsPages', sh.el).appendChild(c); }
       down.href = url; down.download = name; down.classList.remove('hidden');
@@ -884,7 +925,7 @@
   }
   // (الطلب اللي بيتكتب بيفضل محفوظ لو راح يبص على الأسعار ورجع — لحد ما يتبعت أو «ابدأ من جديد»)
   $('#tabs').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (!b) return; tab = b.dataset.tab; render(); window.scrollTo(0, 0); });
-  $('#refreshBtn').addEventListener('click', async () => { const b = $('#refreshBtn'); b.disabled = true; try { await sendOutbox(); await loadState(); toast(online ? '✅ اتحدّث' : '📵 مفيش نت'); } finally { b.disabled = false; } });
+  $('#refreshBtn').addEventListener('click', async () => { const b = $('#refreshBtn'); b.disabled = true; try { await sendOutbox(); await loadState(); toast(online ? '✅ اتحدّث' : '📵 مفيش نت'); updateAt = 0; checkUpdate(); } finally { b.disabled = false; } });
   // (الأزرار اللي جوه الكروت — في الصفحة نفسها وفي الشيت اللي بيطلع من تحت)
   async function cardClick(e) {
     const d = e.target.closest('[data-drop]');
@@ -944,6 +985,7 @@
   // ---------- طلب جديد
   function renderOrder(v) {
     const s = st();
+    let fresh = !orderDraft;
     const d = orderDraft || { customer: '', lines: [{}], note: '' };
     // «طلب» ← المبيعات تتابعه. «عرض سعر» ← بأسعار القائمة بالظبط، وبيتعتمد لوحده (sql/085 — مش من العينات)
     let kind = d.sample_id ? 'order' : d.kind === 'quote' ? 'quote' : 'order';
@@ -1052,6 +1094,7 @@
       if (isTax()) total += (total * 14n + 50n) / 100n;                      // (زي المصنع: 14% على الإجمالي، بالقرش)
       $('#ofTotal', v).textContent = any ? money(scaledToString(total, 2)) + (unknown ? ' + أصناف سعرها من المصنع' : '') : '—';
       orderDraft = snapshot();
+      if (fresh) { fresh = false; blankDraft = JSON.stringify(orderDraft); }
     };
     // (sql/062) العميل لازم يبقى معاه موبايل وعنوان: الجديد بيتكتب كله، والموجود الناقص بيتكتب هنا ويتسجل للعميل
     const custGap = () => { const cv = $('#ofCustomer', v).value, c = cv && cv !== 'new' ? customerById(cv) : null;
@@ -1407,6 +1450,7 @@
   // ---------- البداية
   (async () => {
     if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+    checkUpdate();
     let session = null;
     try { session = (await sb.auth.getSession()).data.session; } catch (_) {}
     if (!session) return showLogin();
