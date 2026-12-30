@@ -64,7 +64,7 @@
 .settings-body{min-width:0}
 
 /* خلفيات الطباعة: لكل ورقة كارت فيه شكلها بالظبط (الخلفية والكلام فوقها) */
-.bg-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.bg-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
 .bg-card{display:grid;gap:12px;align-content:start}
 .bg-card h3{margin:0;font-size:15px}
 .bg-card .form{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}

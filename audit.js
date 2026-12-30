@@ -12,7 +12,7 @@ const AUDIT_TABLES = {
   order_messages: 'رسايل الواتساب', print_backgrounds: 'خلفيات الطباعة', print_layouts: 'شكل الورق', sales_branches: 'الفروع', delivery_notes: 'أذون التسليم للفروع', delivery_note_lines: 'سطور أذون التسليم',
   price_list: 'قائمة الأسعار', rep_orders: 'طلبات المناديب', rep_order_lines: 'أصناف طلبات المناديب', rep_collections: 'بلاغات التحصيل',
   sample_requests: 'طلبات العينات', sample_request_lines: 'أصناف العينات', rep_complaints: 'الشكاوى والاستبدال', rep_complaint_lines: 'أصناف الشكاوى', sample_approvals: 'اعتماد العينات',
-  stores: 'المخازن', stock_transfers: 'أذون التحويل', stock_transfer_lines: 'أصناف أذون التحويل', order_holds: 'الحجز من الجاهز', stock_orders: 'طلبات مخزن المصنع', stock_order_lines: 'أصناف طلبات مخزن المصنع',
+  stores: 'المخازن', stock_transfers: 'أذون التحويل', stock_transfer_lines: 'أصناف أذون التحويل', order_holds: 'الحجز من الجاهز', stock_orders: 'طلبات مخزن المصنع', stock_order_lines: 'أصناف طلبات مخزن المصنع', ready_counts: 'جرد المنتج التام', ready_count_lines: 'فروق جرد المنتج التام',
   product_packaging: 'تعبئة المنتجات', leftovers: 'الرواكد', batch_leftovers: 'رواكد داخلة في باتشات', production_plans: 'خطط الإنتاج', production_plan_batches: 'باتشات الخطط', app_pins: 'باسورد فتح البرنامج', drum_lots: 'دفعات البراميل',
   debt_due_dates: 'مواعيد السداد', debt_followups: 'متابعة المديونيات', cheques: 'الشيكات', cheque_events: 'حركات الشيكات',
   purchase_receipts: 'استلام المشتريات', purchase_receipt_lines: 'أصناف استلام المشتريات',
@@ -33,7 +33,7 @@ const AUDIT_AREAS = [
     'sales_branches', 'branch_orders', 'branch_order_lines', 'branch_order_adds', 'branch_order_edits', 'branch_returns', 'branch_bills', 'branch_bill_invoices', 'branch_customer_map', 'delivery_notes', 'delivery_note_lines']],
   ['make', '🏭 التصنيع', ['batches', 'batch_lines', 'batch_packages', 'batch_revisions', 'batch_revision_lines', 'batch_revision_packages', 'batch_pack_adjustments', 'batch_reviews', 'batch_closures', 'batch_leftovers', 'leftovers',
     'products', 'product_formula_lines', 'deleted_formulas', 'product_packaging', 'raw_materials', 'production_plans', 'production_plan_batches']],
-  ['stock', '📦 المخزن', ['stock_movements', 'packaging_items', 'stock_transfers', 'stock_transfer_lines', 'stores', 'drum_lots', 'stock_orders', 'stock_order_lines']],
+  ['stock', '📦 المخزن', ['stock_movements', 'packaging_items', 'stock_transfers', 'stock_transfer_lines', 'stores', 'drum_lots', 'stock_orders', 'stock_order_lines', 'ready_counts', 'ready_count_lines']],
   ['admin', '👥 الموظفين والإعدادات', ['employees', 'attendance', 'attendance_punches', 'payroll_adjustments', 'employee_advances', 'advance_repayments', 'payrolls', 'payroll_lines', 'payroll_settings', 'profiles', 'user_roles', 'auth_users', 'app_pins',
     'company_info', 'print_backgrounds', 'print_layouts', 'order_statuses', 'prod_portal_config', 'prod_portal_log', 'fin_portal_config', 'fin_portal_log']],
 ];
@@ -148,6 +148,8 @@ function auditSummary(e) {
     if (t === 'stock_transfers') return `إذن تحويل ${n.number} من ${storeLabel(n.from_store)} إلى ${storeLabel(n.to_store)}${n.status === 'received' ? '' : ' — ' + (TRANSFER_STATUS_LABELS[n.status] || n.status)}${n.note ? ' — ' + n.note : ''}`;
     if (t === 'stock_transfer_lines') return `إذن تحويل رقم ${n.transfer_id} سطر ${n.line_no}: ${n.material_id ? materialName(n.material_id) : 'صنف تعبئة رقم ' + n.packaging_id} — ${qtyText(n.requested_qty)} ${n.material_id ? 'كجم' : 'قطعة'}`;
     if (t === 'stock_orders') return `طلب تصنيع لمخزن المصنع: ${n.number}${n.note ? ' — ' + n.note : ''}`;
+    if (t === 'ready_counts') return `جرد المنتج التام: ${(n.items || []).length} صنف${n.reason ? ' — ' + n.reason : ''}`;
+    if (t === 'ready_count_lines') return `${batchName(n.batch_id)} — ${Number(n.delta_kg) > 0 ? 'زيادة' : 'عجز'} في الجرد: ${n.package_type ? `${qtyText(Math.abs(n.delta_count))} ${n.package_type} × ${qtyText(n.unit_weight_kg)} كجم` : qtyText(Math.abs(n.delta_kg)) + ' كجم'}`;
     if (t === 'stock_order_lines') return `طلب مخزن رقم ${n.order_id} سطر ${n.line_no}: ${n.product_name}${n.code ? ' كود ' + n.code : ''} — ${lineQtyText(n)}`;
     if (t === 'employees') return `موظف جديد: ${n.name} — مرتب ${money(n.monthly_salary)}`;
     if (t === 'suppliers') return `مورد جديد: ${n.name}${Number(n.opening_balance) ? ' — الرصيد الافتتاحي ' + money(n.opening_balance) : ''}`;

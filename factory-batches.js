@@ -31,7 +31,7 @@ Tabs.orders = (el, params) => {
       </tbody></table></div></div>` : ''}
     <div class="panel"><div class="panel-head"><h2>أوامر التصنيع (الباتشات)</h2>
       <div class="tools"><input type="search" id="baSearch" placeholder="بحث بالكود أو رقم الباتش أو المنتج أو العميل" style="width:300px" value="${esc(params.q || '')}">
-        <button type="button" class="secondary" data-act="plan">📋 خطة الإنتاج</button><button type="button" class="primary" data-act="new">🏭 أمر تصنيع جديد</button></div></div>
+        <button type="button" class="secondary" data-act="print-orders">🖨️ طلبات العملاء</button><button type="button" class="secondary" data-act="plan">📋 خطة الإنتاج</button><button type="button" class="primary" data-act="new">🏭 أمر تصنيع جديد</button></div></div>
       ${pend.length ? `<div class="notice warn">⏳ ${pend.length} أمر تصنيع اتبعت ولسه الإدارة مسجّلتهوش — رقمه هيظهر هنا أول ما يتسجل: ${pend.map(opLabel).join('، ')}</div>` : ''}
       <div class="chips" id="baChips">${[['all', 'الكل'], ['in_progress', 'بيتعمل'], ['done', 'تم التنفيذ'], ['cancelled', 'ملغي']].map(([k, l]) => `<button type="button" class="chip${k === status ? ' active' : ''}" data-st="${k}">${esc(l)} (${st.batches.filter(b => k === 'all' || b.status === k).length})</button>`).join('')}</div>
       <div class="table-wrap" style="margin-top:12px">${batchesTable(list)}</div>
@@ -43,6 +43,7 @@ Tabs.orders = (el, params) => {
     const a = e.target.closest('[data-act]');
     if (a && a.dataset.act === 'new') return pickProduct();
     if (a && a.dataset.act === 'plan') return planForm();
+    if (a && a.dataset.act === 'print-orders') return ordersPrintForm(S().orders_print || [], os => os.length && printHtml(orderSheetHtml(os)));
     const mk = e.target.closest('[data-make]');
     if (mk) {
       const r = toMake[+mk.dataset.make], p = productOf(r.product_id);
@@ -55,6 +56,20 @@ Tabs.orders = (el, params) => {
     }
   });
 };
+
+// ---------- (sql/088) ورقة طلبات العميل مجمّعة للمخزن (من غير أسعار)
+function orderSheetHtml(os) {
+  const o = os[0], many = os.length > 1, lines = orderPaperLines(os), cust = orderPaperManyCust(lines), one = !cust && lines.length ? lines[0].cust : '';
+  return `<div class="sheet"><div class="sheet-head"><div><div class="sheet-title">${many ? 'طلبات مجمّعة' : 'طلب'}</div><div class="sheet-sub">${esc(o.customer)}${one ? ' — لـ: ' + esc(one) : ''}</div>${os.some(x => x.partial) ? '<div class="sheet-was">الباقي بعد اللي اتسلّم</div>' : ''}</div>
+      <div class="sheet-no"><small>${many ? 'عدد الطلبات' : 'رقم الطلب'}</small><b>${esc(many ? os.length : o.number)}</b></div></div>
+    <div class="sheet-info"><div><small>${many ? 'أرقام الطلبات' : 'التاريخ'}</small><b>${esc(many ? os.map(x => x.number).join('، ') : fmtDate(o.at))}</b></div><div><small>التليفون</small><b dir="ltr">${esc(o.phone || '—')}</b></div><div><small>العنوان</small><b>${esc(o.address || '—')}</b></div><div><small>الموقع</small><b>${esc([...new Set(os.map(x => x.site).filter(Boolean))].join('، ') || '—')}</b></div></div>
+    <table class="sheet-table"><thead><tr><th>#</th><th>الصنف</th><th>الكود</th>${cust ? '<th>العميل</th>' : ''}${many ? '<th>رقم الطلب</th>' : ''}<th>الكمية</th><th class="num">الوزن (كجم)</th><th class="sheet-check">✓</th></tr></thead><tbody>
+      ${lines.map(l => `<tr><td>${l.line_no}</td><td>${esc(l.description + pebbleTag(l.pebble))}</td><td>${esc(l.code || '')}</td>${cust ? `<td>${esc(l.cust)}</td>` : ''}${many ? `<td>${esc(l.orders.join('، '))}</td>` : ''}<td><b>${esc(lineQtyText(l))}</b></td><td class="num">${esc(qtyText(orderLineKg(l)))}</td><td class="sheet-check"></td></tr>`).join('')}
+      </tbody><tfoot><tr><td colspan="${4 + (cust ? 1 : 0) + (many ? 1 : 0)}">الوزن الإجمالي</td><td class="num">${esc(qtyText(lines.reduce((s, l) => s + orderLineKg(l), 0)))}</td><td></td></tr></tfoot></table>
+    ${os.filter(x => x.note).map(x => `<div class="sheet-note"><b>ملاحظات${many ? ' طلب ' + esc(x.number) : ''}:</b> ${esc(x.note)}</div>`).join('')}
+    <div class="sheet-sign"><div>أمين المخزن<span></span></div><div>السائق<span></span></div><div>المستلم<span></span></div></div>
+    <div class="sheet-foot">اتطبعت ${esc(fmtDateTime(new Date().toISOString()))} — ${esc(S().actor)}</div></div>`;
+}
 
 // ---------- (sql/065) 💬 متابعة العملاء: حالة الطلب ورسالة الواتساب للعميل من كمبيوتر المصنع (باسم موظف التصنيع)
 const fuWa = num => { let n = String(num || '').replace(/[^0-9]/g, ''); if (!n) return ''; if (n.startsWith('00')) n = n.slice(2); else if (n.startsWith('0')) n = '2' + n; return 'https://wa.me/' + n; };

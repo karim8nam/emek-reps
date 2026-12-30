@@ -349,7 +349,7 @@ const AREAS = {
     'rep_orders', 'rep_order_lines', 'rep_collections', 'rep_returns', 'rep_commissions', 'rep_settlements', 'sales_reps', 'sample_requests', 'sample_request_lines', 'sample_approvals', 'rep_complaints', 'rep_complaint_lines',
     'branch_orders', 'branch_order_lines', 'branch_order_adds', 'branch_order_edits', 'branch_bills', 'branch_bill_invoices', 'branch_returns', 'sales_branches']],
   make: ['🏭 التصنيع', ['batches', 'batch_packages', 'batch_pack_adjustments', 'batch_reviews', 'batch_closures', 'batch_leftovers', 'leftovers', 'products', 'product_packaging', 'production_plans', 'production_plan_batches', 'stock_orders', 'stock_order_lines']],
-  stock: ['📦 المخزن', ['stock_movements', 'stock_transfers', 'stock_transfer_lines', 'packaging_items', 'stores', 'drum_lots']],
+  stock: ['📦 المخزن', ['stock_movements', 'stock_transfers', 'stock_transfer_lines', 'packaging_items', 'stores', 'drum_lots', 'ready_counts', 'ready_count_lines']],
   admin: ['👥 الموظفين والإعدادات', ['profiles', 'user_roles', 'auth_users', 'app_pins', 'company_info', 'employees', 'attendance', 'order_statuses']],
 };
 // (أقسام ملهاش اسم في صفحة السجل بتاعة البرنامج)
