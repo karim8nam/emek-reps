@@ -381,10 +381,23 @@
     return cs && cs.waiting ? null : q;
   };
   const docLabel = d => `${d.type === 'invoice' ? 'فاتورة' : d.confirmed_at ? 'طلب' : 'عرض سعر'} ${d.number}`;
+  // (sql/091) ألوان الصنف: الكود (من غير مسافات ولا فرق حروف)، وسعر اللون = عبوته ← سعر طنه × الوزن ← null (سعر الصنف)
+  const codeKey = c => String(c || '').replace(/\s+/g, '').replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).toLowerCase();
+  const colorOf = (p, code) => { const k = codeKey(code); return (k && p && (p.colors || []).find(c => codeKey(c.code) === k)) || null; };
+  const colorMissing = (p, code) => !!(p && p.colors_required) && !colorOf(p, code);
+  const tonByKg = (ton, kg3) => { const t = parseScaled(String(ton), 2); return t != null && kg3 != null && kg3 > 0n ? (t * kg3 + 500000n) / 1000000n : null; };
+  const colorPrice = (p, code, unit, type, kg3) => {                       // (بالقرش أو null) kg3 = وزن العبوة بـ3 كسور
+    const c = colorOf(p, code); if (!c) return null;
+    if (unit === 'ton') return c.ton != null ? parseScaled(String(c.ton), 2) : null;
+    const x = c.packages.find(k => String(k.type).trim().toLowerCase() === String(type || '').trim().toLowerCase() && parseScaled(String(Number(k.weight)), 3) === kg3);
+    return x ? parseScaled(String(x.price), 2) : c.ton != null ? tonByKg(c.ton, kg3) : null;
+  };
   // سعر القائمة لسطر (للي لسه على الموبايل) — null لو ملوش سعر
   const listPrice = l => {
     const p = ((st() && st().products) || []).find(x => Number(x.id) === Number(l.product_id));
     if (!p) return null;
+    const cp = colorPrice(p, l.code, l.unit, l.type || l.package_type, l.weight ? parseScaled(String(Number(l.weight)), 3) : null);
+    if (cp != null) return scaledToString(cp, 2);
     if (l.unit === 'ton') return p.ton ? p.ton.price : null;
     const x = p.packages.find(k => k.type === (l.type || l.package_type) && Number(k.weight) === Number(l.weight));
     if (x) return x.price;
@@ -1023,8 +1036,11 @@
     // السعر بالطن ولا بالعبوة: زي الكمية لحد ما المندوب يختار (وصنف ملوش سعر طن ← بالعبوة)
     const basisOf = (div, p) => div.dataset.price || (div.dataset.unit === 'ton' && !(p && !p.ton && p.packages.length) ? 'ton' : 'package');
     // سعر القائمة (قرش أو null) للتسعير والعبوة المختارين
+    const codeIn = div => $('[data-f=code]', div).value.trim();
     const listOf = (div, p) => {
-      const tonP = p.ton ? parseScaled(String(p.ton.price), 2) : null, pk = $('[data-f=pk]', div).value;
+      const tonP = p.ton ? parseScaled(String(p.ton.price), 2) : null, pk = $('[data-f=pk]', div).value, x0 = pk === 'other' ? null : p.packages[Number(pk)];
+      const cp = colorPrice(p, codeIn(div), basisOf(div, p), x0 ? x0.type : $('[data-f=ptype]', div).value, parseScaled(x0 ? String(Number(x0.weight)) : $('[data-f=weight]', div).value, 3));
+      if (cp != null) return cp;                                             // (sql/091) سعر اللون
       if (basisOf(div, p) === 'ton') return tonP;
       if (pk !== 'other') { const x = p.packages[Number(pk)]; return x ? parseScaled(String(x.price), 2) : null; }
       const w = parseScaled($('[data-f=weight]', div).value, 3);
@@ -1034,17 +1050,20 @@
     // خانة السعر: بتتملي من القائمة كل ما الصنف أو العبوة أو طريقة التسعير تتغيّر، واللي المندوب كتبه بيفضل غير كده
     const paintPrice = div => {
       const p = prodOf(div), on = canEdit();
+      if (p) [...$('[data-f=pk]', div).options].forEach(o => { const x = p.packages[Number(o.value)]; if (!x) return;   // (sql/091) السعر في القايمة بسعر اللون
+        const cp = colorPrice(p, codeIn(div), 'package', x.type, parseScaled(String(Number(x.weight)), 3)), t = `${x.type} ${qty(x.weight)} كجم — ${money(cp != null ? scaledToString(cp, 2) : x.price)}`; if (o.textContent !== t) o.textContent = t; });
       $('[data-pbox]', div).classList.toggle('hidden', !on); $('[data-pseg]', div).classList.toggle('hidden', !on); $('[data-qlbl]', div).classList.toggle('hidden', !on);
       if (!on) { $('[data-hint]', div).classList.remove('changed'); return; }
       const b = basisOf(div, p), inp = $('[data-f=price]', div);
       $$('[data-pb]', div).forEach(x => x.classList.toggle('on', x.dataset.pb === b));
       $('[data-plbl]', div).textContent = b === 'ton' ? 'سعر الطن (ج.م)' : 'سعر العبوة (ج.م)';
       const list = p ? listOf(div, p) : null, pk = $('[data-f=pk]', div).value;
-      const key = p ? [p.id, b, b === 'ton' ? '' : pk === 'other' ? 'w' + $('[data-f=weight]', div).value : pk].join('|') : '';
+      const key = p ? [p.id, b, b === 'ton' ? '' : pk === 'other' ? 'w' + $('[data-f=weight]', div).value : pk, colorOf(p, codeIn(div)) ? codeKey(codeIn(div)) : ''].join('|') : '';
       if (div.dataset.pkey !== key) { if (div.dataset.pkey !== undefined || !inp.value) inp.value = list != null ? String(Number(scaledToString(list, 2))) : ''; div.dataset.pkey = key; }
       const v = parseScaled(inp.value, 2), hint = $('[data-hint]', div), changed = !!p && v != null && v !== list;
       hint.classList.toggle('changed', changed);
-      hint.textContent = !p ? '' : list == null ? '⚠️ ملوش سعر في القائمة — اكتب السعر، والمدير أو المالية يوافق' : changed ? `سعر القائمة ${money(scaledToString(list, 2))} — السعر اتغيّر` : `سعر القائمة ${perText(div, p)}: ${money(scaledToString(list, 2))}`;
+      if (p && colorMissing(p, codeIn(div))) { hint.classList.add('changed'); hint.textContent = codeIn(div) ? `⚠️ الكود «${codeIn(div)}» مش متسجل في ألوان الصنف — العرض هيروح للمدير` : '⚠️ اكتب كود اللون'; return; }
+      hint.textContent = !p ? '' : list == null ? '⚠️ ملوش سعر في القائمة — اكتب السعر، والمدير أو المالية يوافق' : changed ? `سعر القائمة ${money(scaledToString(list, 2))} — السعر اتغيّر` : `سعر ${colorOf(p, codeIn(div)) ? 'اللون ' + colorOf(p, codeIn(div)).code : 'القائمة'} ${perText(div, p)}: ${money(scaledToString(list, 2))}`;
     };
     const paintLine = div => {
       const p = prodOf(div), unit = div.dataset.unit || 'ton';
@@ -1053,6 +1072,8 @@
       $('[data-box=package]', div).classList.toggle('hidden', unit !== 'package');
       // (الصنف اتغير ← العبوة بترجع لأول عبوة في قائمة أسعاره)
       const pid = p ? String(p.id) : '', same = div.dataset.pid === pid;
+      if (!same || !$('datalist', div).children.length) $('datalist', div).innerHTML = ((p && p.colors) || []).map(c => `<option value="${esc(c.code)}"></option>`).join('');
+      $('[data-clbl]', div).textContent = p && p.colors_required ? 'كود اللون' : 'الكود / اللون (اختياري)';
       div.dataset.pid = pid;
       const pk = $('[data-f=pk]', div), cur = same ? pk.value : '';
       const list = p ? p.packages : [];
@@ -1066,9 +1087,10 @@
         : kind === 'quote' && !list.length && !p.ton ? '⚠️ ملوش سعر في القائمة — اعمله «طلب»' : '';
       paintPrice(div);
     };
+    let codesNo = 0;
     const addLine = (l = {}) => {
       const div = document.createElement('div');
-      div.className = 'oline'; div.dataset.unit = l.unit || 'ton';
+      div.className = 'oline'; div.dataset.unit = l.unit || 'ton'; const codesId = 'olc' + (++codesNo);
       if (l.price_by) div.dataset.price = l.price_by;
       if (l.sline) div.dataset.sline = l.sline;                              // (الصنف ده من عينة العميل اعتمدها)
       div.innerHTML = `<div class="oline-head"><span><span data-n></span>${l.sline ? ' <span class="chip good" data-schip>🧪 من العينة</span>' : ''}</span><button type="button" class="x" data-del aria-label="شيل الصنف">×</button></div>
@@ -1082,7 +1104,7 @@
         <div class="hint" data-conv></div>
         <label class="hidden" data-pbox><span data-plbl></span><input data-f="price" inputmode="decimal" dir="ltr" maxlength="14" value="${esc(l.price || '')}"></label>
         <div class="hint" data-hint></div>
-        <div class="row"><label>الكود / اللون (اختياري)<input data-f="code" maxlength="60" value="${esc(l.code || '')}"></label>
+        <div class="row"><label><span data-clbl></span><input data-f="code" list="${codesId}" autocomplete="off" maxlength="60" value="${esc(l.code || '')}"><datalist id="${codesId}"></datalist></label>
           <label class="narrow w-pebble">الحصوة<select data-f="pebble">${pebbleOpts(l.pebble || '')}</select></label></div>`;
       box.appendChild(div);
       if (l.pkey && l.price) div.dataset.pkey = l.pkey;                       // (سعر متغيّر من اللي كان بيكتبه ← بيفضل)
@@ -1097,7 +1119,7 @@
     const readLine = div => {
       const p = prodOf(div), unit = div.dataset.unit;
       if (!p) return { bad: 'اختار الصنف' };
-      const code = $('[data-f=code]', div).value.trim(), pebble = $('[data-f=pebble]', div).value;
+      const code = (colorOf(p, codeIn(div)) || { code: codeIn(div) }).code, pebble = $('[data-f=pebble]', div).value;
       const extra = { ...(code ? { code } : {}), ...(pebble ? { pebble } : {}), ...(div.dataset.sline ? { sample_line_no: Number(div.dataset.sline) } : {}) };
       // (sql/062) كل صنف بالعبوة ووزنها — حتى بالطن (الطن بيتحوّل لعدد عبوات بالتقريب لفوق)
       const pk = $('[data-f=pk]', div).value, tonP = p.ton ? parseScaled(String(p.ton.price), 2) : null, ed = canEdit();
@@ -1110,12 +1132,15 @@
         if (w == null || w <= 0n) return { bad: 'اكتب وزن العبوة' };
         each = tonP != null ? (tonP * w + 500000n) / 1000000n : null;          // (زي المصنع: سعر الطن × الوزن)
       }
+      each = colorPrice(p, code, 'package', tp, w) ?? each;                    // (sql/091)
+      const miss = kind === 'quote' && colorMissing(p, code);
+      if (kind === 'quote' && miss && !code) return { bad: `«${p.name}»: اكتب كود اللون` };
       if (kind === 'quote' && !ed && each == null) return { bad: `«${p.name}» ملوش سعر في القائمة — اعمله «طلب»` };
       let cnt, conv = '', t = null, own = {}, edited = false;
       if (ed) {                                                                // (sql/087) السعر بيتبعت بس لو مختلف عن القائمة
         const list = listOf(div, p), v = parseScaled($('[data-f=price]', div).value, 2);
         if (v == null || v <= 0n) return { bad: 'اكتب السعر' };
-        each = v; edited = v !== list; if (edited) own = { price: scaledToString(v, 2) };
+        each = v; edited = v !== list || miss; if (v !== list) own = { price: scaledToString(v, 2) };
         if (basisOf(div, p) === 'ton') {
           let kg;
           if (unit === 'ton') { kg = parseScaled($('[data-f=tons]', div).value, 6); if (kg == null || kg <= 0n) return { bad: 'اكتب الكمية بالطن' }; cnt = (kg + w - 1n) / w; conv = `${cnt * w === kg ? '=' : 'حوالي'} ${cnt} ${tp} × ${qty(scaledToString(w, 3))} كجم`; }
@@ -1278,7 +1303,7 @@
       if (disc > 0n) payload.discount = scaledToString(disc, 2);
       const ask = q && (disc > 0n || rows.some(r => r.edited));                // (sql/087) محتاج موافقة
       const tot = q ? quoteTotal(payload.lines, payload.is_tax, payload.discount) : null;
-      const at = (l, i) => q ? ` — ${money(l.price ?? listPrice(l))} ${l.unit === 'ton' ? 'للطن' : 'لل' + l.package_type}${rows[i].edited ? ' (متغيّر)' : ''}` : '';
+      const at = (l, i) => q ? ` — ${money(l.price ?? listPrice(l))} ${l.unit === 'ton' ? 'للطن' : 'لل' + l.package_type}${l.price != null ? ' (متغيّر)' : ''}` : '';
       if (!await confirmSheet(ask ? 'تبعته للموافقة؟' : q ? 'تعمل عرض السعر؟' : 'ابعت الطلب؟', `<div class="item"><div class="item-head"><b>${esc(who)}</b>${tot != null ? moneyHtml(tot) : ''}</div>${q ? `<div class="item-sub">${KIND_CHIP} ${ask ? 'محتاج موافقة المدير أو المالية' : 'بأسعار القائمة'}${payload.discount ? ' — خصم ' + esc(money(payload.discount)) : ''}${payload.is_tax ? ' — ضريبية' : ''}</div>` : ''}<ul class="lines">${payload.lines.map((l, i) => `<li>${esc(lineText({ ...l, kg: l.quantity_kg }) + at(l, i))}</li>`).join('')}</ul>${note ? `<div class="item-sub">${esc(note)}</div>` : ''}</div>`, q && !ask ? '🧾 اعمله' : '📤 ابعت')) return;
       btn.disabled = true;
       try {
@@ -1482,6 +1507,10 @@
   function renderPrices(v) {
     const s = st();
     const recent = t => t && Date.now() - Date.parse(t) < 14 * 864e5;
+    // (sql/091) الألوان اللي سعرها غير سعر الصنف
+    const colorLines = p => { const cs = (p.colors || []).filter(c => c.ton != null || c.packages.length);
+      return cs.length ? `<details class="color-list"><summary>🎨 ألوان ليها سعر تاني (${cs.length})</summary>${cs.map(c => (c.ton != null ? `<div class="price-line"><span>${esc(c.code)} — الطن</span><b>${moneyHtml(c.ton)}</b></div>` : '')
+        + c.packages.map(x => `<div class="price-line"><span>${esc(c.code)} — ${esc(x.type)} ${qty(x.weight)} كجم</span><b>${moneyHtml(x.price)}</b></div>`).join('')).join('')}</details>` : ''; };
     v.innerHTML = `<h2>قائمة الأسعار</h2><div class="note">أسعار المصنع دلوقتي. «اتغير» = السعر اتغير في آخر أسبوعين.</div>
       <input type="search" class="search" id="prSearch" placeholder="🔍 بحث باسم الصنف"><div class="list" id="prList"></div>`;
     const paint = () => {
@@ -1491,7 +1520,8 @@
         return `<div class="item"><div class="item-head"><b>${esc(p.name)}</b></div>
           ${p.ton ? `<div class="price-line"><span>الطن${ch(p.ton)}</span><b>${moneyHtml(p.ton.price)}</b></div>` : ''}
           ${p.packages.map(x => `<div class="price-line"><span>${esc(x.type)} ${qty(x.weight)} كجم${ch(x)}</span><b>${moneyHtml(x.price)}</b></div>`).join('')}
-          ${!p.ton && !p.packages.length ? '<div class="item-sub">السعر من المصنع</div>' : ''}</div>`;
+          ${colorLines(p)}
+          ${!p.ton && !p.packages.length && !colorLines(p) ? '<div class="item-sub">السعر من المصنع</div>' : ''}</div>`;
       }).join('') || '<div class="empty">مفيش أصناف</div>';
     };
     paint();

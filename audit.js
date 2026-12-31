@@ -13,7 +13,7 @@ const AUDIT_TABLES = {
   price_list: 'قائمة الأسعار', rep_orders: 'طلبات المناديب', rep_order_lines: 'أصناف طلبات المناديب', rep_collections: 'بلاغات التحصيل',
   sample_requests: 'طلبات العينات', sample_request_lines: 'أصناف العينات', rep_complaints: 'الشكاوى والاستبدال', rep_complaint_lines: 'أصناف الشكاوى', sample_approvals: 'اعتماد العينات',
   stores: 'المخازن', stock_transfers: 'أذون التحويل', stock_transfer_lines: 'أصناف أذون التحويل', order_holds: 'الحجز من الجاهز', stock_orders: 'طلبات مخزن المصنع', stock_order_lines: 'أصناف طلبات مخزن المصنع', ready_counts: 'جرد المنتج التام', ready_count_lines: 'فروق جرد المنتج التام',
-  product_packaging: 'تعبئة المنتجات', leftovers: 'الرواكد', batch_leftovers: 'رواكد داخلة في باتشات', production_plans: 'خطط الإنتاج', production_plan_batches: 'باتشات الخطط', app_pins: 'باسورد فتح البرنامج', drum_lots: 'دفعات البراميل',
+  product_packaging: 'تعبئة المنتجات', product_colors: 'ألوان المنتجات', color_prices: 'أسعار الألوان', leftovers: 'الرواكد', batch_leftovers: 'رواكد داخلة في باتشات', production_plans: 'خطط الإنتاج', production_plan_batches: 'باتشات الخطط', app_pins: 'باسورد فتح البرنامج', drum_lots: 'دفعات البراميل',
   debt_due_dates: 'مواعيد السداد', debt_followups: 'متابعة المديونيات', cheques: 'الشيكات', cheque_events: 'حركات الشيكات',
   purchase_receipts: 'استلام المشتريات', purchase_receipt_lines: 'أصناف استلام المشتريات',
   purchase_returns: 'مرتجعات للموردين', purchase_return_lines: 'أصناف مرتجعات الموردين',
@@ -28,11 +28,11 @@ const AUDIT_TABLES = {
 const AUDIT_AREAS = [
   ['money', '💰 الخزنة والمشتريات', ['spend_requests', 'spend_request_lines', 'purchase_receipts', 'purchase_receipt_lines', 'purchase_returns', 'purchase_return_lines', 'suppliers', 'treasury_movements', 'treasury_accounts',
     'cash_journals', 'cash_journal_lines', 'direct_entries', 'expense_items', 'cheques', 'cheque_events', 'branch_transfers', 'fixed_assets', 'partners']],
-  ['sales', '🧾 المبيعات والعملاء', ['sales_docs', 'sales_doc_lines', 'sales_doc_edits', 'exit_permits', 'sales_returns', 'sales_return_lines', 'customers', 'price_list', 'order_status_log', 'order_messages', 'order_holds', 'debt_due_dates', 'debt_followups']],
+  ['sales', '🧾 المبيعات والعملاء', ['sales_docs', 'sales_doc_lines', 'sales_doc_edits', 'exit_permits', 'sales_returns', 'sales_return_lines', 'customers', 'price_list', 'color_prices', 'order_status_log', 'order_messages', 'order_holds', 'debt_due_dates', 'debt_followups']],
   ['field', '🚗 المناديب والفروع', ['sales_reps', 'rep_orders', 'rep_order_lines', 'rep_collections', 'rep_returns', 'rep_commissions', 'rep_settlements', 'sample_requests', 'sample_request_lines', 'sample_approvals', 'rep_complaints', 'rep_complaint_lines',
     'sales_branches', 'branch_orders', 'branch_order_lines', 'branch_order_adds', 'branch_order_edits', 'branch_returns', 'branch_bills', 'branch_bill_invoices', 'branch_customer_map', 'delivery_notes', 'delivery_note_lines']],
   ['make', '🏭 التصنيع', ['batches', 'batch_lines', 'batch_packages', 'batch_revisions', 'batch_revision_lines', 'batch_revision_packages', 'batch_pack_adjustments', 'batch_reviews', 'batch_closures', 'batch_leftovers', 'leftovers',
-    'products', 'product_formula_lines', 'deleted_formulas', 'product_packaging', 'raw_materials', 'production_plans', 'production_plan_batches']],
+    'products', 'product_formula_lines', 'deleted_formulas', 'product_packaging', 'product_colors', 'raw_materials', 'production_plans', 'production_plan_batches']],
   ['stock', '📦 المخزن', ['stock_movements', 'packaging_items', 'stock_transfers', 'stock_transfer_lines', 'stores', 'drum_lots', 'stock_orders', 'stock_order_lines', 'ready_counts', 'ready_count_lines']],
   ['admin', '👥 الموظفين والإعدادات', ['employees', 'attendance', 'attendance_punches', 'payroll_adjustments', 'employee_advances', 'advance_repayments', 'payrolls', 'payroll_lines', 'payroll_settings', 'profiles', 'user_roles', 'auth_users', 'app_pins',
     'company_info', 'print_backgrounds', 'print_layouts', 'order_statuses', 'prod_portal_config', 'prod_portal_log', 'fin_portal_config', 'fin_portal_log']],
@@ -61,7 +61,7 @@ const AUDIT_FIELDS = {
   avg_cost: 'متوسط التكلفة', store: 'المخزن', min_qty_kg: 'حد التنبيه', min_qty: 'حد التنبيه', min_factory_kg: 'حد التنبيه في المصنع (قديم)', min_factory_qty: 'حد التنبيه في المصنع (قديم)',
   ordered_amount: 'مبلغ أمر الشراء', receipt_diff: 'فرق في الاستلام', receipt_ok_note: 'ملاحظة موافقة الفرق', receive_note: 'ملاحظة الاستلام', received_qty: 'المستلم', received_price: 'السعر الفعلي',
   received_stock: 'اللي دخل المخزن', requested_qty: 'المطلوب', issued_qty: 'اللي خرج', shortage_reason: 'سبب الناقص', issue_note: 'ملاحظة الخروج', close_reason: 'السبب', has_shortage: 'وصل ناقص',
-  product_id: 'المنتج',
+  product_id: 'المنتج', colors_required: 'كل كود لازم يبقى متسجل', code: 'الكود', parts: 'الأكاسيد', swaps: 'البدل',
   credit_limit: 'حد الائتمان', credit_days: 'مدة السداد', alert_mode: 'نظام التنبيه', alert_day: 'يوم التنبيه', debt_alert_mode: 'نظام التنبيه العادي', debt_alert_day: 'يوم التنبيه العادي', statement_show: 'اللي بيظهر في كشف الحساب',
   due_date: 'الميعاد', next_date: 'الميعاد اللي اتفقوا عليه', cheque_no: 'رقم الشيك', bank: 'البنك', drawer: 'صاحب الشيك', bounces: 'مرات الارتداد', account_id: 'الحساب',
   // (sql/041) استلام المشتريات: تمام / مرتجع / استبدال
@@ -77,16 +77,20 @@ const AUDIT_SKIP = new Set(['updated_at', 'decided_at', 'paid_at', 'cancelled_at
   'updated_by', 'disposal_movement_id', 'done_at', 'done_by', 'eta_by', 'eta_at', 'alerted_at', 'portal_uid',
   'formula_deleted_at', 'formula_deleted_by', 'formula_delete_reason', 'received_at', 'received_by', 'receipt_ok_at', 'receipt_ok_by', 'credit_at', 'issued_at', 'issued_by', 'closed_at', 'closed_by']);
 // أسماء المنتجات والخامات (بدل أرقامها) — بتتحمل مع الصفحة لو الشخص مسموحله يشوفها
-const AuditNames = { products: new Map(), materials: new Map(), batches: new Map(), revisions: new Map(), employees: new Map(), assets: new Map(), partners: new Map() };
+const AuditNames = { colors: new Map(), products: new Map(), materials: new Map(), batches: new Map(), revisions: new Map(), employees: new Map(), assets: new Map(), partners: new Map() };
 const assetName = id => AuditNames.assets.get(Number(id)) || `أصل رقم ${id}`, partnerName = id => AuditNames.partners.get(Number(id)) || `شريك رقم ${id}`;
 const employeeName = id => AuditNames.employees.get(Number(id)) || `موظف رقم ${id}`;
 const ATT_AUDIT = { present: 'حاضر', absent: 'غايب', half: 'نص يوم', paid_leave: 'إجازة بأجر' };
 const productName = id => AuditNames.products.get(Number(id)) || `منتج رقم ${id}`;
 const materialName = id => AuditNames.materials.get(Number(id)) || `خامة رقم ${id}`;
+const colorName = id => { const c = AuditNames.colors.get(Number(id)); return c ? `${productName(c.product_id)} — لون ${c.code}` : `لون رقم ${id}`; };   // (sql/091)
 const batchName = id => 'باتش ' + (AuditNames.batches.get(Number(id)) || `(${id})`);
 const revisionName = id => { const r = AuditNames.revisions.get(Number(id)); return r ? `${batchName(r.batch_id)} تعديل ${r.rev_no}` : `تعديل (${id})`; };
 
 function auditValue(k, v) {
+  if (k === 'colors_required') return v ? 'أيوه' : 'لأ';
+  if (k === 'parts') return (v || []).map(x => `${materialName(x.material_id)} ${qtyText(x.qty_per_ton)} كجم/طن`).join(' + ') || 'من غير';
+  if (k === 'swaps') return (v || []).map(x => `${materialName(x.to)} بدل ${materialName(x.from)}`).join('، ') || 'من غير';
   if (k === 'store') return storeLabel(v);          // (فاضي في التركيبة = مخزن المصنع)
   if (v == null || v === '') return '—';
   if (k === 'status' && ['active', 'sold', 'scrapped', 'void'].includes(v)) return ASSET_STATUS[v][0];
@@ -130,6 +134,8 @@ function auditSummary(e) {
     if (t === 'user_roles') return `دور جديد لـ ${People.name(n.user_id)}: ${ROLE_LABELS[n.role] || n.role}`;
     if (t === 'products') return `منتج جديد: ${n.name}`;
     if (t === 'raw_materials') return `خامة جديدة: ${n.name}`;
+    if (t === 'product_colors') return `🎨 لون جديد «${n.code}» في «${productName(n.product_id)}»: ${auditValue('parts', n.parts)}${(n.swaps || []).length ? ' — ' + auditValue('swaps', n.swaps) : ''}`;
+    if (t === 'color_prices') return `سعر ${colorName(n.color_id)}: ${n.price_unit === 'ton' ? 'الطن' : n.package_type + ' ' + qtyText(n.unit_weight_kg) + ' كجم'} — ${money(n.price)}`;
     if (t === 'stores') return `مخزن جديد: ${n.name}`;
     if (t === 'deleted_formulas') return `🗑️ اتمسحت تركيبة «${productName(n.product_id)}» (إصدار ${n.formula_version} — ${(n.lines || []).length} خامة)${n.reason ? ' — السبب: ' + n.reason : ''}`;
     if (t === 'product_formula_lines') return `تركيبة «${productName(n.product_id)}» سطر ${n.line_no}: ${materialName(n.material_id)} — ${qtyText(n.qty_per_ton)} كجم/طن${n.note ? ' — ملاحظة: ' + n.note : ''}`;
@@ -194,6 +200,7 @@ function auditSummary(e) {
     const nm = `${n.package_type}${n.unit_weight_kg ? ' ' + qtyText(n.unit_weight_kg) + ' كجم' : ''}${n.label ? ' — ' + n.label : n.product_id ? ' — ' + productName(n.product_id) : ''}`;
     return n.deleted_at ? `🗑️ اتمسح من مستلزمات التعبئة «${nm}»${n.delete_reason ? ' — السبب: ' + n.delete_reason : ''}` : `↩️ رجع لمستلزمات التعبئة «${nm}»`;
   }
+  if (e.action === 'update' && t === 'products' && !!n.deleted_at !== !!o.deleted_at) return n.deleted_at ? `🗑️ اتمسح المنتج «${n.name}»${n.delete_reason ? ' — السبب: ' + n.delete_reason : ''}` : `↩️ رجع المنتج «${n.name}»`;   // (sql/089)
   if (e.action === 'update' && t === 'products' && n.formula_version === o.formula_version && !!n.formula_deleted_at !== !!o.formula_deleted_at) return `«${n.name}»: ${n.formula_deleted_at ? '🗑️ اتمسحت التركيبة' + (n.formula_delete_reason ? ' — السبب: ' + n.formula_delete_reason : '') : '↩️ رجعت التركيبة'}`;
   if (e.action === 'update' && t === 'deleted_formulas') return `↩️ رجعت تركيبة «${productName(n.product_id)}» (إصدار ${n.formula_version})`;
   if (e.action === 'delete') {
@@ -201,10 +208,11 @@ function auditSummary(e) {
     if (t === 'product_formula_lines') return `اتشال من تركيبة «${productName(o.product_id)}» سطر ${o.line_no}: ${materialName(o.material_id)} — ${qtyText(o.qty_per_ton)} كجم/طن (قبل التعديل)`;
     return 'اتمسح سطر';
   }
-  const changes = Object.keys(n).filter(k => !AUDIT_SKIP.has(k) && JSON.stringify(n[k]) !== JSON.stringify(o[k]));
+  const changes = Object.keys(n).filter(k => !AUDIT_SKIP.has(k) && k !== 'parts_set' && JSON.stringify(n[k]) !== JSON.stringify(o[k]));
   const head = t === 'spend_requests' ? `الطلب ${n.number}: ` : t === 'sales_docs' ? `${n.doc_type === 'quote' ? 'عرض السعر' : 'الفاتورة'} ${n.number}: `
     : t === 'treasury_accounts' || t === 'fixed_assets' || t === 'partners' || t === 'products' || t === 'customers' || t === 'stores' ? `«${n.name}»: `
     : t === 'batches' ? `الباتش ${n.number}: ` : t === 'profiles' ? `${n.full_name}: ` : t === 'stock_transfers' ? `إذن التحويل ${n.number}: `
+    : t === 'product_colors' ? `🎨 «${productName(n.product_id)}» لون ${n.code}: ` : t === 'color_prices' ? `سعر ${colorName(n.color_id)} (${n.price_unit === 'ton' ? 'الطن' : n.package_type + ' ' + qtyText(n.unit_weight_kg) + ' كجم'}): `
     : t === 'raw_materials' ? `«${n.name}»: ` : t === 'packaging_items' ? `«${n.package_type}${n.unit_weight_kg ? ' ' + qtyText(n.unit_weight_kg) + ' كجم' : ''}»: `
     : t === 'stock_transfer_lines' ? `إذن تحويل رقم ${n.transfer_id} سطر ${n.line_no}: ` : t === 'spend_request_lines' ? `بند ${n.line_no} (${n.item}): ` : '';
   return head + (changes.map(k => `${AUDIT_FIELDS[k] || k}: ${auditValue(k, o[k])} ← ${auditValue(k, n[k])}`).join('، ') || 'تحديث');
@@ -220,7 +228,7 @@ function auditOps(rows) {
   }
   for (const op of ops) {
     const byId = [...op.rows].sort((x, y) => Number(x.id) - Number(y.id));
-    op.head = byId.find(e => !auditDetail(e.table_name)) || byId[0];
+    op.head = byId.find(e => e.table_name === 'product_colors') || byId.find(e => !auditDetail(e.table_name)) || byId[0];   // (اللون قبل أكاسيده الجديدة)
     op.rest = byId.filter(e => e !== op.head);
   }
   return ops;
@@ -246,6 +254,7 @@ Pages.audit = {
       const [ps, ms] = await Promise.all([Api.select('products', { columns: 'id,name' }), Api.select('raw_materials', { columns: 'id,name' })]);
       AuditNames.products = new Map(ps.map(p => [p.id, p.name])); AuditNames.materials = new Map(ms.map(m => [m.id, m.name]));
     } catch (_) {}
+    try { AuditNames.colors = new Map(((await Api.rpc('product_colors_list', { p_product_id: null })) || []).map(c => [Number(c.id), c])); } catch (_) {}   // (sql/091)
     try { AuditNames.employees = new Map((await Api.select('employees', { columns: 'id,name' })).map(x => [x.id, x.name])); } catch (_) {}
     try { const [as, pt] = await Promise.all(['fixed_assets', 'partners'].map(t => Api.select(t, { columns: 'id,name' }))); AuditNames.assets = new Map(as.map(x => [Number(x.id), x.name])); AuditNames.partners = new Map(pt.map(x => [Number(x.id), x.name])); } catch (_) {}
     const people = [...People.map.entries()].filter(([, n]) => n).sort((a, b) => arCmp(a[1], b[1]));

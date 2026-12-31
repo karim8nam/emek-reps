@@ -17,6 +17,7 @@ Tabs.formulas = (el, params) => {
         <td>${p.active ? '<span class="badge st-paid">شغال</span>' : '<span class="badge st-cancelled">متوقف</span>'}</td>
         <td class="nowrap">${p.lines.length ? `<button type="button" class="secondary small" data-view="${p.id}">عرض</button>` : ''}
           <button type="button" class="secondary small" data-edit="${p.id}">${p.lines.length ? 'تعديل التركيبة' : 'اكتب تركيبة'}</button>
+          ${p.colors ? `<button type="button" class="secondary small" data-colors="${p.id}">🎨 الألوان${p.colors.length ? ` (${p.colors.filter(c => c.active).length})` : ''}</button>` : ''}
           ${p.active ? `<button type="button" class="primary small" data-batch="${p.id}">🏭 أمر تصنيع</button>` : ''}</td></tr>`).join('')}
       </tbody></table>` : (st.products.length ? '<div class="empty">مفيش نتايج</div>' : '');
   };
@@ -25,10 +26,22 @@ Tabs.formulas = (el, params) => {
   $('#prNew', el).addEventListener('click', () => productForm(null));
   el.addEventListener('click', e => {
     const v = e.target.closest('[data-view]'); if (v) return formulaView(productOf(v.dataset.view));
+    const cl = e.target.closest('[data-colors]'); if (cl) return openColors(productOf(cl.dataset.colors));
     const ed = e.target.closest('[data-edit]'); if (ed) return productForm(productOf(ed.dataset.edit));
     const bt = e.target.closest('[data-batch]'); if (bt) return batchForm(productOf(bt.dataset.batch));
   });
 };
+
+// (sql/091) ألوان المنتج: كل حفظ بيتبعت للإدارة (نفس فورم البرنامج — product-colors.js)
+function openColors(p) {
+  const send = async (op, msg) => { const r = await submitOp(op); if (r.state === 'failed') throw new Error(r.error); afterSubmit(r, msg); };
+  productColorsBox(p, {
+    edit: true, materials: S().materials.map(x => x.name), load: async () => (productOf(p.id) || p).colors || [],
+    save: c => send({ op: 'color_save', color: c, label: `🎨 لون ${c.code} — ${p.name}` }, `✅ اتحفظ اللون ${c.code}`),
+    active: (id, on) => send({ op: 'color_active', color_id: id, active: String(on), label: `🎨 ${on ? 'شغّل' : 'وقّف'} لون — ${p.name}` }, on ? '✅ اللون شغال' : 'اتوقف اللون'),
+    required: on => send({ op: 'colors_required', product_id: p.id, on: String(on), label: `🎨 كل كود لازم متسجل (${on ? 'أيوه' : 'لأ'}) — ${p.name}` }, '✅ اتحفظ'),
+  });
+}
 
 // عرض التركيبة + طباعتها
 function formulaSheetHtml(p) {

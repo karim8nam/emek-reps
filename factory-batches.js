@@ -302,7 +302,7 @@ function batchForm(p, prefill = {}) {
   const m = openModal({
     title: (continues ? '🔁 أمر تصنيع كمالة — ' : '🏭 أمر تصنيع — ') + p.name, small: `${p.lines.length ? `التركيبة إصدار ${p.formula_version} — ${p.lines.length} خامة` : 'المنتج من غير تركيبة'}${order ? ` — للطلب ${order.number}` : sOrder ? ` — لمخزن المصنع (طلب ${sOrder.number})` : ''}`, wide: true,
     body: `${sOrder ? `<div class="notice">🏭 لمخزن المصنع — طلب ${esc(sOrder.number)} (السطر ${esc(sOrder.line_no)}): لما يتعلّم «تم التنفيذ» يدخل المنتج التام ويتباع لأي عميل.</div>` : order ? '' : destChips('boDest', 'cust')}${order ? `<div class="notice">📦 للطلب ${esc(order.number)} (السطر ${esc(order.line_no)}) — الباتش هيبقى محجوز للطلب ده وعميله، ولما يتعلّم «تم التنفيذ» يظهر في «جاهز للتسليم».</div>` : ''}<div id="boCont"></div>
-      <datalist id="boCodes">${(st.codes || []).map(c => `<option value="${esc(c)}"></option>`).join('')}</datalist>
+      <datalist id="boCodes">${colorOptions(p.colors)}${(st.codes || []).filter(c => !colorOf(p.colors, c)).map(c => `<option value="${esc(c)}"></option>`).join('')}</datalist>
       <div class="form">
         <label>الكود<input id="boCode" maxlength="60" list="boCodes" dir="auto" value="${esc(prefill.code || '')}" placeholder="كود العميل أو اللون"></label>
         <label>العميل / الطلبية<input id="boCustomer" maxlength="120" placeholder="فاضي = لمخزن المصنع" value="${esc(prefill.customer || '')}"${order ? ' disabled' : ''}></label>
@@ -310,7 +310,7 @@ function batchForm(p, prefill = {}) {
         <label>🏬 سحب الخامات والتعبئة من<select id="boStore">${storeOptions(prefill.store || p.store || 'factory')}</select></label>
         <label class="full">ملاحظات للصالة (اختياري)<input id="boNote" maxlength="300" value="${esc(prefill.note || '')}"></label>
       </div>
-      <div id="boCodeHint"></div>
+      <div id="boCodeHint"></div><div id="boColor"></div>
       <h3>📦 الكمية بعدد العبوات <span class="muted" style="font-size:13px;font-weight:normal">— اختار العبوة واكتب عددها، والكمية بتتحسب لوحدها</span></h3>
       <div id="boPk"></div>
       <h3 id="boQtyTitle">كمية التركيبة</h3>
@@ -398,7 +398,7 @@ function batchForm(p, prefill = {}) {
   const current = () => {
     const pkg = pk.read(), L = readLefts(), E = readExtras(), nf = $('#boNoFormula', b).checked;
     const fromPk = pkg.rows.length > 0 || !!pkg.bad;
-    let f = null, total = null, bad = !nf && !p.lines.length ? `«${p.name}» من غير تركيبة — اكتب تركيبته الأول من «🧪 التركيبات» (أو علّم «من غير تركيبة»)` : pkg.bad || L.bad || E.bad;
+    let f = null, total = null, bad = !nf && !p.lines.length ? `«${p.name}» من غير تركيبة — اكتب تركيبته الأول من «🧪 التركيبات» (أو علّم «من غير تركيبة»)` : pkg.bad || L.bad || E.bad || (nf ? null : colorProblem(p, $('#boCode', b).value));
     if (!bad) {
       if (nf) {
         total = L.total + E.total; f = 0n;
@@ -415,21 +415,23 @@ function batchForm(p, prefill = {}) {
   };
   const paint = () => {
     near.refresh();
-    const c = current();
+    const c = current(), color = c.nf ? null : colorOf(p.colors, $('#boCode', b).value);
+    $('#boColor', b).innerHTML = c.nf ? '' : colorHintHtml(p, $('#boCode', b).value);   // (sql/091)
     $('#boQtyAuto', b).classList.toggle('hidden', !c.fromPk || c.nf);
     $('#boQtyManual', b).classList.toggle('hidden', c.fromPk || c.nf);
     $('#boQtyTitle', b).classList.toggle('hidden', c.nf);
     $('#boQtyAutoLabel', b).textContent = c.L.total || c.E.total ? 'التركيبة = العبوات − الرواكد − البنود' : 'الكمية من العبوات';
     $('#boQtyAutoVal', b).textContent = c.f != null && c.f > 0n ? kgText(scaledToString(c.f, 3)) : '—';
     if (c.bad) { $('#boPreview', b).innerHTML = `<div class="empty">${esc(c.bad)}</div>`; return; }
-    const rows = c.nf ? [] : splitBatch(p.lines, c.f);
+    const rows = c.nf ? [] : splitBatch(colorFormula(p.lines, color), c.f), ox = c.nf ? [] : colorParts(color, c.f), oxG = ox.reduce((s, r) => s + r.g, 0n);
     const stockOf = name => { const x = st.materials.find(mm => mm.name.toLowerCase() === String(name).toLowerCase()); return x ? qtyIn(x, $('#boStore', b).value) : null; };
     const shortCls = (name, kg) => { const s = stockOf(name); return s != null && s < Number(kg) ? ` <span class="badge st-rejected" title="في ${esc(storeName($('#boStore', b).value))} ${qtyText(s)} كجم">ناقص في المخزن</span>` : ''; };
     $('#boPreview', b).innerHTML = `<table><thead><tr><th>#</th><th>الخامة</th><th class="num">النسبة</th><th class="num">الكمية (كجم)</th><th>ملاحظات</th></tr></thead><tbody>
-      ${rows.map(r => `<tr><td>${r.line_no}</td><td>${esc(r.material)}${shortCls(r.material, r.kg)}</td><td class="num">${esc(pct(r.qty_per_ton))}</td><td class="num"><b>${esc(qtyText(r.kg))}</b></td><td class="muted">${esc(r.note || '')}</td></tr>`).join('')}
+      ${rows.map(r => `<tr><td>${r.line_no}</td><td>${esc(r.material)}${shortCls(r.material, r.kg)}</td><td class="num">${esc(pct(r.qty_per_ton))}</td><td class="num"><b>${esc(qtyText(r.kg))}</b></td><td class="muted">${r.swapped ? 'بدل ' + esc(r.swapped) + (r.note ? ' — ' : '') : ''}${esc(r.note || '')}</td></tr>`).join('')}
+      ${colorRowsHtml(ox, color && color.code, r => shortCls(r.material, r.kg))}
       ${c.E.rows.map(r => `<tr><td>+</td><td>${esc(r.material)}${shortCls(r.material, r.qty_kg)}</td><td class="num">—</td><td class="num"><b>${esc(qtyText(r.qty_kg))}</b></td><td class="muted">بند زيادة${r.note ? ' — ' + esc(r.note) : ''}</td></tr>`).join('')}
       ${c.L.rows.map(r => `<tr><td>♻️</td><td>${esc(r.name)}</td><td class="num">—</td><td class="num"><b>${esc(qtyText(r.kg))}</b></td><td class="muted">رواكد</td></tr>`).join('')}
-      </tbody><tfoot><tr><td></td><td>المجموع</td><td class="num">${c.nf ? '' : c.L.total || c.E.total ? '' : '100%'}</td><td class="num">${esc(qtyText(scaledToString(c.total, 3)))}</td><td></td></tr></tfoot></table>`;
+      </tbody><tfoot><tr><td></td><td>المجموع</td><td class="num">${c.nf ? '' : c.L.total || c.E.total ? '' : '100%'}</td><td class="num">${esc(qtyText(scaledToString(c.total, 3)))}</td><td class="muted">${oxG ? `+ ${esc(qtyText(scaledToString(oxG, 3)))} كجم أكاسيد فوق الكمية` : ''}</td></tr></tfoot></table>`;
   };
   $('#boLeftAdd', b).addEventListener('click', () => { $('[data-f=left]', leftRow()).focus(); });
   $('#boExtraAdd', b).addEventListener('click', () => { $('[data-f=material]', extraRow()).focus(); });
@@ -448,7 +450,7 @@ function batchForm(p, prefill = {}) {
       paint();
     },
   });
-  $('#boCode', b).addEventListener('input', debounce(near.refresh, 250));
+  $('#boCode', b).addEventListener('input', debounce(paint, 250));
   pk = packagesEditor($('#boPk', b), prefill.packages, paint, prodPk, p.id, () => $('#boStore', b).value);
   $('#boStore', b).addEventListener('change', () => { pk.refresh(); paint(); });
   if (prefill.quantity_kg && !(prefill.packages && prefill.packages.length)) { $('#boUnit', b).value = 'kg'; $('#boQty', b).value = String(Number(prefill.quantity_kg)); }
@@ -463,7 +465,7 @@ function batchForm(p, prefill = {}) {
     const btn = e.currentTarget, err = $('#boErr', b); err.classList.add('hidden');
     const c = current(); paint();
     if (c.bad) return showError(err, c.bad);
-    const kg = scaledToString(c.total, 3), code = $('#boCode', b).value.trim(), pebble = $('#boPebble', b).value || null;
+    const kg = scaledToString(c.total, 3), code = colorCode(p.colors, $('#boCode', b).value), pebble = $('#boPebble', b).value || null;
     const parts = [c.nf ? 'من غير تركيبة' : `تركيبة ${qtyText(scaledToString(c.f, 3))} كجم`, c.L.total ? `رواكد ${qtyText(scaledToString(c.L.total, 3))} كجم` : '', c.E.total ? `بنود ${qtyText(scaledToString(c.E.total, 3))} كجم` : ''].filter(Boolean).join(' + ');
     const cust = order || toStock() ? null : ($('#boCustomer', b).value.trim() || null), dest = order ? prefill.customer : cust || (toStock() ? null : continues && continues.customer);
     if (!await confirmBox(continues ? 'إصدار أمر تصنيع كمالة' : 'إصدار أمر تصنيع',
@@ -495,7 +497,7 @@ const innerN = p => p.inner_id ? (p.inner_count == null ? 1 : Number(p.inner_cou
 function batchSheetHtml(b) {
   const cur = b.lines || [], used = b.leftovers || [], pks = b.packages || [], last = b.revision;
   const total = cur.reduce((s, l) => s + gramsOf(l.qty_kg), 0n) + used.reduce((s, l) => s + gramsOf(l.kg), 0n);
-  const pctOf = l => l.qty_per_ton == null ? '—' : Number(l.qty_per_ton) === 0 ? 'زيادة' : pct(l.qty_per_ton);
+  const oxide = l => (b.color_lines || []).some(x => x.name === l.material), pctOf = l => l.qty_per_ton == null ? '—' : Number(l.qty_per_ton) === 0 ? (oxide(l) ? 'لون' : 'زيادة') : pct(l.qty_per_ton);   // (sql/091)
   const pkTotal = pks.reduce((s, p) => s + gramsOf(p.weight) * BigInt(p.count), 0n);
   const blank = (n, cols) => Array.from({ length: n }, () => `<tr>${'<td></td>'.repeat(cols)}</tr>`).join('');
   const contShort = p => p.cont_name ? String(p.cont_name).split(' — ').slice(1).join(' — ') : '';
@@ -510,7 +512,7 @@ function batchSheetHtml(b) {
       <div class="sheet-no"><small>رقم الباتش</small><b>${esc(b.number)}</b>${b.code ? `<small>الكود</small><b class="sheet-code">${esc(b.code)}</b>` : ''}</div>
     </div>
     <div class="sheet-info">
-      <div><small>الكمية</small><b>${esc(kgText(scaledToString(total, 3)))}</b></div>
+      <div><small>الكمية</small><b>${esc(kgText(scaledToString(total - gramsOf(b.color_kg || 0), 3)))}</b>${Number(b.color_kg) ? `<small>+ أكاسيد ${esc(qtyText(b.color_kg))} كجم</small>` : ''}</div>
       <div><small>التاريخ</small><b>${esc(fmtDate(b.created_at))}</b></div>
       <div><small>العميل / الطلبية</small><b>${esc(batchDest(b))}</b></div>
       <div><small>إصدار التركيبة</small><b>${esc(b.formula_version)}</b></div>
